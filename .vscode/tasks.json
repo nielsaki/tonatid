@@ -15,6 +15,18 @@
       "problemMatcher": []
     },
     {
+      "label": "Tónatíð: indsæt sange fra udklipsholderen (vis først)",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/python tools/import_songs.py --clipboard --check",
+      "problemMatcher": []
+    },
+    {
+      "label": "Tónatíð: Spotify-opslag (vis først)",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/python tools/spotify_lookup.py --check",
+      "problemMatcher": []
+    },
+    {
       "label": "Tónatíð: testark (PDF)",
       "type": "shell",
       "command": "${workspaceFolder}/.venv/bin/python tools/generate_cards.py --test-sheet",

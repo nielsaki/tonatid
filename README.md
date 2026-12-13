@@ -21,6 +21,8 @@ sangen på Spotify eller YouTube. Der er ingen digitale point, tidslinjer, konti
 1. [Kom i gang (macOS)](#1-kom-i-gang-macos)
 2. [Daglig brug – én kommando](#2-daglig-brug--én-kommando)
 3. [Tilføj sange i Excel](#3-tilføj-sange-i-excel)
+   - [Indsæt en hel liste på én gang](#indsæt-en-hel-liste-på-én-gang)
+   - [Hent årstal og navne fra Spotify (valgfrit)](#hent-årstal-og-navne-fra-spotify-valgfrit)
 4. [Permanente kortnumre](#4-permanente-kortnumre)
 5. [Validering og statistik](#5-validering-og-statistik)
 6. [JSON-databasen](#6-json-databasen)
@@ -130,6 +132,88 @@ Luk `songs.xlsx` i Excel, før du kører build. Scriptet nægter at skrive i en 
 - **Sortér kun via filterpilene i række 1**, så hele rækken flytter med.
 - Undgå billeder og diagrammer i filen. Formler, farver og filtre bevares, når scriptet gemmer.
 
+### Indsæt en hel liste på én gang
+
+Har du en liste i et regneark eller en tekstfil (kolonner adskilt af tabulator – det får man, når man
+kopierer celler fra Excel, Numbers eller Google Sheets):
+
+```bash
+python3 tools/import_songs.py --clipboard --check   # kopiér cellerne (⌘C) først – viser kun, hvad der sker
+python3 tools/import_songs.py --clipboard           # tilføjer sangene nederst i songs.xlsx
+python3 tools/import_songs.py liste.tsv             # … eller fra en fil
+python3 tools/build.py                              # giver dem kortnumre og validerer
+```
+
+- Har første linje overskrifter (`artist`, `title`, `year`, `spotify`, `youtube`, `album` …), bruges de.
+  Ellers genkendes links og årstal automatisk, og de to første tekstfelter er kunstner og titel.
+- En linje med kun et årstal eller et link hører til sangen ovenover.
+- Sange, der allerede findes (samme link, eller samme kunstner og titel), springes over. Det samme gør
+  en sang, der står to gange i listen.
+- Links renses (`?si=…` fjernes), og teksten NFC-normaliseres. Navne rettes **ikke** – de skrives
+  præcis, som de står i listen. Der laves en sikkerhedskopi først.
+
+### Hent årstal og navne fra Spotify (valgfrit)
+
+`tools/spotify_lookup.py` slår hver sangs Spotify-link op i Spotifys Web API og henter
+udgivelsesdato, album og kunstnerens og sangens officielle stavemåde. Det kører **kun på din
+computer** – hjemmesiden bruger aldrig API'et og har ingen nøgler.
+
+> **Vigtigt – Spotifys årstal er ikke altid det rigtige.** Spotify oplyser datoen for den
+> *udgivelse*, sangen ligger på – ikke nødvendigvis sangens oprindelige år. Opsamlinger,
+> genudgivelser og gamle færøske plader, der først er lagt på Spotify mange år senere, giver et for
+> sent årstal. Gennemgå derfor årstallene, især for ældre sange, og skriv `ja` i `verified`, når et
+> årstal er kontrolleret.
+
+**Det gør værktøjet for at undgå forkerte årstal:**
+
+- Udfylder kun **tomme** felter (`year`, `album`, `source`). Et årstal, du selv har skrevet, overskrives
+  aldrig – en afvigelse nævnes kun i rapporten. `verified` røres aldrig.
+- Søger efter andre udgivelser af samme sang (samme kunstner og titel) og bruger den **ældste**. Har du
+  linket til en opsamling, og det oprindelige album også ligger på Spotify, bruges albummets år.
+- Bruger **aldrig** årstallet fra en opsamling, en udgivelse, hvis navn ligner en opsamling eller
+  genudgivelse ("Best of", "Tey bestu", "Úrval", "Remastered", "Deluxe", "Live" …), eller en særlig
+  version (live, remix, remaster). Så skrives i stedet en bemærkning i `notes`, fx
+  *"Spotify-tjek: kun fundet på opsamlingen 'X' fra 2009 – sangen er altså fra 2009 eller før"*.
+- Skriver i `source`, hvor årstallet kommer fra, fx *"Spotify: 'Plátan' (album, 1987-05-01) – ikke
+  verificeret"*.
+- Melder mulige **forkerte links**: en anden kunstner (måske en coverversion), en helt anden titel,
+  et nummer, der ikke findes længere, eller et nummer, der ikke kan afspilles i landet i
+  `spotify.market` (standard DK).
+- **Navne:** Viser, hvor Spotify staver kunstner eller titel anderledes (store/små bogstaver,
+  mellemrum, manglende accenter eller mulige stavefejl). De rettes kun med `--apply-names`, og det
+  gamle navn noteres i `notes`. Store/små bogstaver i *titler* ændres aldrig (Spotify skriver tit
+  "Hvert Ord Med Stort"), og dine accenter bevares, hvis Spotify har tabt dem.
+
+```bash
+python3 tools/spotify_lookup.py --check          # vis, hvad der ville ske – skriv intet
+python3 tools/spotify_lookup.py                  # udfyld tomme felter (år, album, kilde) + notes
+python3 tools/spotify_lookup.py --apply-names    # … og ret også navne efter Spotify
+python3 tools/spotify_lookup.py --ids 0003-0040  # kun nogle kort
+python3 tools/spotify_lookup.py --refresh        # spørg Spotify igen i stedet for at bruge cachen
+python3 tools/build.py                           # bagefter
+```
+
+Alt står også i `reports/spotify.md`. Svarene gemmes i `data/spotify_cache.local.json`, så næste
+kørsel ikke spørger Spotify igen (og ikke kræver nøgler). Der sendes én forespørgsel pr. sang plus én
+søgning, med en lille pause imellem.
+
+**Nøgler (én gang):**
+
+1. Log ind på <https://developer.spotify.com/dashboard> → **Create app**. Spotify kræver (siden 2026),
+   at ejeren af en udviklerapp har **Spotify Premium**, og reglerne for udviklerapps ændres jævnligt.
+2. Udfyld navn og beskrivelse. *Redirect URI* er påkrævet, men bruges ikke: skriv fx
+   `http://127.0.0.1:8888/callback`. Vælg **Web API**, og gem.
+3. Åbn appens **Settings**, og kopiér **Client ID** og **Client secret**.
+4. Indsæt dem i `spotify.local.json` i projektmappen (filen oprettes første gang, du kører værktøjet):
+   ```json
+   { "client_id": "…", "client_secret": "…" }
+   ```
+   eller i terminalen: `export SPOTIFY_CLIENT_ID=… SPOTIFY_CLIENT_SECRET=…`
+
+`spotify.local.json` står i `.gitignore`, og værktøjet nægter at bruge den, hvis den ikke gør. **Del
+aldrig nøglerne** – heller ikke i en chat – og læg dem aldrig i git. Er de blevet delt, så lav en ny
+*Client secret* under appens Settings.
+
 ---
 
 ## 4. Permanente kortnumre
@@ -168,6 +252,10 @@ Kontrollerer dubletter, dublerede id'er, manglende titel, kunstner og årstal, u
 manglende musiklinks, forkert URL-format, samme link på flere kort og **mulige dubletter med små
 forskelle i stavning**. Det sidste ignorerer accenter (ð/d, ø/o), store/små bogstaver, tegnsætning og
 parenteser som "(live)". "Vísa 1" og "Vísa 2" regnes ikke for dubletter.
+
+Den melder også **kunstnernavne skrevet på flere måder**, fx "Terji & føstufressar" / "Terji &
+Føstufressar" eller "Faroe5" / "Faroe 5". Navnet trykkes på kortet præcis, som det står i Excel, så
+stav det ens.
 
 Statistikken viser antal sange (i alt, færdige, ufuldstændige), fordeling pr. årti og pr. kunstner,
 antal Spotify- og YouTube-links, verificerede udgivelsesår og fordelingen i forhold til målene i
@@ -349,6 +437,10 @@ python3 tools/generate_cards.py --test-sheet
 Hjemmesiden er fuldstændig statisk og gratis at hoste på GitHub Pages: ingen server, ingen
 API-nøgler, ingen hemmeligheder.
 
+**Status:** Siden ligger på <https://nielsaki.github.io/tonatid/> (repository `nielsaki/tonatid`,
+GitHub Pages fra `main` → `/docs`), og `permanent_url` er sat til den adresse. Vejledningen herunder
+beskriver, hvordan det blev sat op.
+
 ### Første gang
 
 1. Opret et **offentligt** repository på github.com, fx med navnet `tonatid`.
@@ -377,6 +469,10 @@ GitHub-brugernavn og repository-navn. Opret filen `docs/CNAME` med domænet (én
 domæneudbyderen efter GitHubs vejledning (*Settings → Pages → Custom domain*). Brug så det domæne som
 `permanent_url`. **Beslut adressen, før det første kort printes**: ændres den bagefter, virker de
 gamle kort kun, hvis den gamle adresse stadig fører til siden. Build advarer om det.
+
+Starter I på `github.io` og tilføjer et eget domæne senere, viderestiller GitHub Pages normalt den gamle
+`github.io`-adresse til domænet – så længe repository og brugernavn ikke ændres eller slettes. Afprøv
+det med et printet kort, før I stoler på det.
 
 ### Opdatering
 
@@ -421,6 +517,7 @@ Alt, der kan ændres, står i `config.json`. Felter, der starter med `_`, er for
 | | `fallback_delay_ms` | Ventetid, før den manuelle knap vises |
 | | `public_fields` | Felter i den offentlige JSON |
 | `paths` | `songs_xlsx` … | Placering af filer. Kan være absolutte stier, fx en Dropbox-mappe |
+| | `spotify_credentials`, `spotify_cache` | Spotify-nøgler og -cache (lokale, ignoreres af git) |
 | `ids` | `min_digits` | Cifre i kortnumre (4 → `0001`; over 9999 bliver det automatisk 5 cifre) |
 | `validation` | `year_min`, `year_max` | Gyldige årstal (`null` = indeværende år) |
 | | `require_verified` | `true` = kun verificerede årstal kommer på kort |
@@ -439,6 +536,9 @@ Alt, der kan ændres, står i `config.json`. Felter, der starter med `_`, er for
 | | `cut_guides` | `lines`, `marks` eller `none` |
 | `colors` | `navy`, `cream`, `white`, `red`, `muted`, `cut_line` | **Farver** på kort og hjemmeside |
 | `fonts` | … | TrueType-filer til PDF'en |
+| `spotify` | `market` | Land for Spotify-opslaget (kan sangen afspilles der?), fx `DK` |
+| | `search_versions` | Søg efter andre udgivelser og brug den ældste (anbefales) |
+| | `pause_seconds` | Pause mellem forespørgsler til Spotify |
 | `distribution_targets` | … | Målfordeling pr. periode (kun til statistik) |
 
 Efter en ændring: `python3 tools/build.py`.
@@ -464,7 +564,7 @@ Efter en ændring: `python3 tools/build.py`.
 
 ```bash
 source .venv/bin/activate
-python3 -m unittest discover -s tests -v      # Python: 40 tests
+python3 -m unittest discover -s tests -v      # Python: 75 tests
 node --test tests/app.test.mjs                # hjemmesidens logik: 11 tests (kræver Node)
 ```
 
@@ -478,7 +578,9 @@ node tests/browser.e2e.mjs                    # 14 scenarier, mobil og computer
 
 Testene bruger kun syntetiske, TEST-mærkede data i midlertidige mapper og rører ikke jeres filer. De
 dækker: ID-tildeling, sortering, ingen genbrug efter sletning, nye sange, validering, URL-normalisering,
-dubletter, færøske tegn, JSON, statistik, QR (genereret og aflæst), PDF (sideantal, indlejrede
+dubletter, kunstnernavne stavet forskelligt, import af lister, Spotify-opslaget (med en falsk
+Spotify-server: årstal, opsamlinger, navne, 404/401/403/429, cache, nøgler), færøske tegn, JSON,
+statistik, QR (genereret og aflæst), PDF (sideantal, indlejrede
 skrifttyper, spejling ved lang og kort kant), produktionsspærring uden permanent adresse,
 viderestilling, valg af tjeneste, alternativt link, alle fejlsituationer, manuel indtastning og
 mobillayout.
@@ -508,6 +610,8 @@ fo_hitster/
 │   ├── generate_json.py      id'er + validering + JSON
 │   ├── validate_songs.py     validering + statistik (skriver intet i Excel)
 │   ├── generate_cards.py     PDF-kort og testark
+│   ├── import_songs.py       indsæt en hel liste sange (fra udklipsholder/fil)
+│   ├── spotify_lookup.py     valgfrit: årstal/album/navne fra Spotify (lokalt)
 │   ├── core.py               fælles kode
 │   ├── make_test_data.py     syntetiske testdata
 │   └── make_web_assets.py    web-skrifttyper, logo, ikon (valgfri)
@@ -515,6 +619,7 @@ fo_hitster/
 │   ├── id_registry.json      permanent nummerregister (commit!)
 │   ├── printed.json          printede kort (commit)
 │   ├── snapshot.local.json   lokal kontrolfil (ignoreres)
+│   ├── spotify_cache.local.json  svar fra Spotify (ignoreres)
 │   └── backups/              automatiske kopier af songs.xlsx (ignoreres)
 ├── fonts/                    TTF-skrifttyper + licenser (OFL)
 ├── tests/                    Python-, Node- og browsertests
@@ -522,6 +627,7 @@ fo_hitster/
 ├── reports/                  rapport.md, songs_full.json (ignoreres)
 ├── demo/                     --demo-afprøvning (ignoreres)
 ├── songs.xlsx                SANGDATABASEN (ignoreres af git – se afsnit 16)
+├── spotify.local.json        HEMMELIGE Spotify-nøgler (ignoreres af git)
 ├── config.json
 ├── requirements.txt, requirements-dev.txt
 └── .gitignore
@@ -541,7 +647,10 @@ aldrig blive vist på hjemmesiden ved et uheld. GitHub Pages understøtter `/doc
   backups og `demo/`. Det, der committes – `docs/`, `tools/`, `data/id_registry.json` og
   `data/printed.json` – indeholder ingen titler eller noter.
 - Kontrollér altid med `git status`, før du committer, at `songs.xlsx` og PDF'er ikke er med.
-- Der er ingen API-nøgler, adgangskoder eller brugerkonti i projektet.
+- Hjemmesiden har ingen API-nøgler, adgangskoder eller brugerkonti. Det valgfri Spotify-opslag
+  bruger dine egne nøgler i `spotify.local.json` (eller miljøvariabler) – den fil ignoreres af git, og
+  værktøjet nægter at bruge den, hvis den ikke er ignoreret. Svar-cachen indeholder titler og ignoreres
+  også.
 - Hjemmesiden sender ingen henvisning (`referrer`) videre til Spotify/YouTube og gemmer kun ét valg i
   `localStorage` (`tonatid.service`). Der er ingen cookies og ingen statistik.
 
@@ -572,11 +681,17 @@ uden det kan et slettet nummer i teorien blive genbrugt.
 | QR-koden scanner dårligt | Mere lys, mindre genskin (mat laminat), eller større `card.qr_size_mm`. |
 | Appen åbner ikke direkte | Afhænger af telefon, browser og app – tryk på knappen "Opna í …". |
 | `ModuleNotFoundError` | `source .venv/bin/activate` og `pip install -r requirements.txt`. |
+| "Spotify-nøglerne mangler" | Se "Hent årstal og navne fra Spotify" i afsnit 3. |
+| "Spotify afviste nøglerne" | Kopiér Client ID og Client secret igen fra appens Settings. |
+| "Spotify nægtede adgang (403)" | Ejeren af appen skal have Premium, og appen skal have Web API valgt. |
+| "QUOTA_EXCEEDED" / 429 | Spotifys kvote er brugt op. Vent, og kør igen – cachen fortsætter, hvor der slap. |
 
 Kendte begrænsninger:
 
 - Hjemmesiden kan ikke se, om en sang er fjernet fra Spotify eller YouTube. Det skal opdages ved at
-  spille, eller ved at klikke linkene igennem af og til.
+  spille, eller ved at klikke linkene igennem af og til. Lokalt melder `spotify_lookup.py --refresh`
+  Spotify-numre, der ikke findes længere (YouTube kan ikke tjekkes).
+- Spotifys udgivelsesdatoer er ofte ikke sangens oprindelige år (se afsnit 3). Brug dem som forslag.
 - Spotify og YouTube viser sangens titel på skærmen. Det er en spilleregel at lægge telefonen med
   skærmen nedad (se spillereglerne).
 - Valget af tjeneste gemmes pr. telefon og browser.

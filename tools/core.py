@@ -82,6 +82,8 @@ DEFAULT_CONFIG: dict = {
         "print_dir": "print",
         "reports_dir": "reports",
         "backups_dir": "data/backups",
+        "spotify_credentials": "spotify.local.json",
+        "spotify_cache": "data/spotify_cache.local.json",
     },
     "ids": {"min_digits": 4},
     "validation": {"year_min": 1900, "year_max": None, "require_verified": False,
@@ -101,6 +103,7 @@ DEFAULT_CONFIG: dict = {
         "wordmark": "fonts/FiraSans-ExtraBold.ttf",
         "year": "fonts/DMSerifDisplay-Regular.ttf",
     },
+    "spotify": {"market": "DK", "search_versions": True, "pause_seconds": 0.2},
     "distribution_targets": [],
 }
 
@@ -894,6 +897,7 @@ class Validation:
     notices: list = field(default_factory=list)      # generelle advarsler
     duplicates: list = field(default_factory=list)   # Duplicate
     similar_artists: list = field(default_factory=list)  # (navn, navn, score)
+    artist_variants: list = field(default_factory=list)  # [[(stavemåde, antal), …], …]
 
     @property
     def complete(self) -> list:
@@ -954,6 +958,33 @@ def find_duplicates(songs: list[Song], threshold: float) -> tuple[list[Duplicate
     return duplicates, similar_artists
 
 
+def find_artist_variants(songs: list[Song], threshold: float) -> list[list[tuple[str, int]]]:
+    """Grupper af kunstnernavne, der nok er samme kunstner stavet forskelligt:
+    'Terji & Føstufressar' / 'Terji & føstufressar', 'Faroe5' / 'Faroe 5' / 'Faoe5'."""
+    spellings: dict[str, Counter] = defaultdict(Counter)
+    for s in songs:
+        if s.artist:
+            spellings[fold(s.artist)][s.artist] += 1
+    keys = sorted(spellings)
+    parent = {k: k for k in keys}
+
+    def root(k):
+        while parent[k] != k:
+            parent[k] = parent[parent[k]]
+            k = parent[k]
+        return k
+
+    for i, a in enumerate(keys):
+        for b in keys[i + 1:]:
+            if a.replace(" ", "") == b.replace(" ", "") or _ratio(a, b, threshold) >= threshold:
+                parent[root(b)] = root(a)
+    groups: dict[str, Counter] = defaultdict(Counter)
+    for k in keys:
+        groups[root(k)].update(spellings[k])
+    variants = [sorted(c.items(), key=lambda kv: (-kv[1], kv[0])) for c in groups.values() if len(c) > 1]
+    return sorted(variants, key=lambda v: fold(v[0][0]))
+
+
 def validate(rows: list[RawRow], cfg: Config, registry: IdRegistry | None = None,
              printed: PrintedRegister | None = None, snapshot: Snapshot | None = None) -> Validation:
     songs = [parse_song(r, cfg) for r in rows]
@@ -985,6 +1016,7 @@ def validate(rows: list[RawRow], cfg: Config, registry: IdRegistry | None = None
 
     threshold = float(cfg["validation"].get("similarity_threshold") or 0.86)
     result.duplicates, result.similar_artists = find_duplicates(songs, threshold)
+    result.artist_variants = find_artist_variants(songs, threshold)
 
     if registry is not None:
         unknown = sorted((s.id for s in songs if s.id and not registry.known(s.id)), key=int)
@@ -1132,10 +1164,11 @@ def report_markdown(val: Validation, stats: dict, cfg: Config) -> str:
             out.append(f"| {d.kind} | {_md_cell(d.a.name)} ({d.a.ref}) | {_md_cell(d.b.name)} ({d.b.ref}) | "
                        f"{d.score:.0%} |")
         out.append("")
-    if val.similar_artists:
-        out += ["## Kunstnernavne, der ligner hinanden", "",
-                "Stav dem ens, hvis det er samme kunstner – ellers tælles de som to i statistikken.", ""]
-        out += [f"- {a} / {b} ({s:.0%})" for a, b, s in val.similar_artists] + [""]
+    if val.artist_variants:
+        out += ["## Kunstnernavne skrevet på flere måder", "",
+                "Navnet trykkes på kortene præcis som det står i Excel. Stav det ens, hvis det er samme "
+                "kunstner (tallet er antal sange med hver stavemåde).", ""]
+        out += ["- " + " / ".join(f"{_md_cell(n)} ({c})" for n, c in v) for v in val.artist_variants] + [""]
     if val.notices:
         out += ["## Bemærkninger", ""] + [f"- {n}" for n in val.notices] + [""]
     return "\n".join(out)
@@ -1173,6 +1206,13 @@ def print_summary(val: Validation, stats: dict, report_path: Path | None = None,
         print(f"\n  Dubletter/mulige dubletter: {len(val.duplicates)}")
         for d in sorted(val.duplicates, key=lambda d: (d.kind != "dublet", -d.score))[:limit]:
             print(f"   - {d.kind}: {d.a.name} ({d.a.ref}) ~ {d.b.name} ({d.b.ref})")
+    if val.artist_variants:
+        print(f"\n  Kunstnernavne skrevet på flere måder ({len(val.artist_variants)}) – stav dem ens, "
+              "hvis det er samme kunstner:")
+        for v in val.artist_variants[:limit]:
+            print("   - " + " / ".join(f"{n} ({c})" for n, c in v))
+        if len(val.artist_variants) > limit:
+            print(f"   … og {len(val.artist_variants) - limit} mere (se rapporten)")
     if report_path:
         print(f"\n  Fuld rapport: {report_path}")
 

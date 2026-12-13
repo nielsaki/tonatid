@@ -15,6 +15,10 @@ songs.xlsx
 ~$*.xlsx
 data/backups/
 data/*.local.json
+
+# --- Spotify-nøgler (HEMMELIGE) og cache – kun til tools/spotify_lookup.py ---
+spotify.local.json
+*.local.json
 *.tmp
 
 # --- Genererede arbejdsfiler (indeholder svarene på kortene) ---

@@ -8,7 +8,7 @@
 
   "website": {
     "_permanent_url": "Den PERMANENTE adresse, som QR-koderne peger på, fx https://brugernavn.github.io/tonatid/ eller https://tonatid.fo/. Produktionskort kan først laves, når den er sat. Må aldrig ændres efter print.",
-    "permanent_url": "",
+    "permanent_url": "https://nielsaki.github.io/tonatid/",
     "_test_url": "Midlertidig adresse til testkort (fx http://192.168.1.20:8000/). Tom = din computers lokale netværksadresse.",
     "test_url": "",
     "_default_service": "Standardvalg for nye besøgende: spotify, youtube eller auto.",
@@ -29,7 +29,10 @@
     "site_dir": "docs",
     "print_dir": "print",
     "reports_dir": "reports",
-    "backups_dir": "data/backups"
+    "backups_dir": "data/backups",
+    "_spotify": "Kun til tools/spotify_lookup.py. Begge filer er hemmelige/lokale og står i .gitignore.",
+    "spotify_credentials": "spotify.local.json",
+    "spotify_cache": "data/spotify_cache.local.json"
   },
 
   "ids": {
@@ -88,6 +91,16 @@
     "text_bold": "fonts/FiraSans-Bold.ttf",
     "wordmark": "fonts/FiraSans-ExtraBold.ttf",
     "year": "fonts/DMSerifDisplay-Regular.ttf"
+  },
+
+  "spotify": {
+    "_hjaelp": "Indstillinger for tools/spotify_lookup.py (valgfrit, kun lokalt – hjemmesiden bruger aldrig Spotifys API).",
+    "_market": "Landekode (to bogstaver, fx DK), som Spotify skal svare for. Bruges til at se, om sangen kan afspilles der. Tom = intet land.",
+    "market": "DK",
+    "_search_versions": "true = søg også efter andre udgivelser af samme sang og brug den ældste (fanger opsamlinger/genudgivelser).",
+    "search_versions": true,
+    "_pause_seconds": "Pause mellem forespørgsler, så Spotify ikke afviser os for mange kald.",
+    "pause_seconds": 0.2
   },
 
   "distribution_targets": [
