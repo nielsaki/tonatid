@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="fo">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Tónatíð – Føroyska tónleikaspælið</title>
+  <meta name="description" content="Tónatíð er eitt føroyskt tónleikaspæl við kortum. Skanna kortið, lurta og gita árið.">
+  <meta name="theme-color" content="#13233F">
+  <meta name="referrer" content="no-referrer">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <script>
+    // Skjul forsiden med det samme, når et kort er scannet (undgår et kort blink).
+    if (/[?&]id=/.test(location.search)) document.documentElement.className += ' play-mode';
+  </script>
+  <link rel="stylesheet" href="theme.css">
+  <link rel="stylesheet" href="style.css">
+  <script src="site-config.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <main class="wrap">
+
+    <section id="home" class="home">
+      <header class="brand">
+        <img class="brand-mark" src="assets/mark.svg" alt="" width="64" height="64">
+        <h1 class="brand-name" data-cfg="name">Tónatíð</h1>
+        <p class="brand-sub" data-cfg="subtitle">Føroyska tónleikaspælið</p>
+      </header>
+
+      <div class="knit" aria-hidden="true"></div>
+
+      <p class="lead">
+        Tónatíð er eitt tónleikaspæl við kortum. Skanna QR-kotuna á einum korti við myndatólinum á
+        telefonini, lurta eftir sanginum og gita, nær hann kom út. Legg síðan kortið á rætta stað í
+        tíðarlinjuni á borðinum.
+      </p>
+
+      <section class="panel" aria-labelledby="service-title">
+        <h2 id="service-title">Hvar vilt tú lurta?</h2>
+        <div class="choices" role="radiogroup" aria-labelledby="service-title">
+          <label class="choice"><input type="radio" name="service" value="auto"><span>Sjálvvirkið</span></label>
+          <label class="choice"><input type="radio" name="service" value="spotify" checked><span>Spotify</span></label>
+          <label class="choice"><input type="radio" name="service" value="youtube"><span>YouTube</span></label>
+        </div>
+        <p class="hint" id="service-hint" aria-live="polite">Spotify verður brúkt. Manglar leinkja til Spotify, verður YouTube brúkt.</p>
+      </section>
+
+      <section class="panel" aria-labelledby="manual-title">
+        <h2 id="manual-title">Riggar QR-kotan ikki?</h2>
+        <form id="manual" novalidate>
+          <label for="card-id">Skriva kortnummarið</label>
+          <div class="field">
+            <input id="card-id" name="id" type="text" inputmode="numeric" pattern="[0-9]*"
+                   autocomplete="off" maxlength="10" placeholder="t.d. 0235" aria-describedby="manual-error">
+            <button type="submit">Spæl</button>
+          </div>
+          <p class="error" id="manual-error" role="alert" hidden></p>
+        </form>
+      </section>
+
+      <nav class="links">
+        <a class="button secondary" href="rules.html">Spælireglur</a>
+      </nav>
+
+      <p class="fineprint">
+        Hvørt sangurin byrjar av sær sjálvum, og hvørt Spotify- ella YouTube-appin letur upp, veldst um
+        telefonina, kagaran og tónleikatænastuna.
+      </p>
+    </section>
+
+    <section id="play" class="play" hidden aria-live="polite">
+      <img class="play-mark" src="assets/mark.svg" alt="" width="56" height="56">
+
+      <div id="play-loading">
+        <div class="spinner" aria-hidden="true"></div>
+        <p>Opnar sangin…</p>
+      </div>
+
+      <div id="play-fallback" hidden>
+        <h2>Byrjaði sangurin ikki?</h2>
+        <p id="fallback-note" class="note" hidden></p>
+        <a id="fallback-link" class="button big" href="./" rel="noreferrer">Opna</a>
+        <p class="fineprint">
+          Hvørt appin letur upp av sær sjálvum, veldst um telefonina og kagaran.
+          Ikki hyggja at skerminum – heitið á sanginum stendur har!
+        </p>
+        <a class="textlink" href="./">Til forsíðuna</a>
+      </div>
+
+      <div id="play-error" hidden>
+        <h2 id="error-title">Feilur</h2>
+        <p id="error-text"></p>
+        <div class="actions">
+          <button id="retry" type="button" hidden>Royn aftur</button>
+          <a class="button secondary" href="./">Til forsíðuna</a>
+        </div>
+      </div>
+    </section>
+
+    <noscript>
+      <p class="panel">Tónatíð hevur brúk fyri JavaScript til at opna sangirnar. Slá JavaScript til í kaganum.</p>
+    </noscript>
+  </main>
+</body>
+</html>

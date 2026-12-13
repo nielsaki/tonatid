@@ -1,0 +1,6 @@
+# Valgfrit: kun til udvikling og den udvidede test
+-r requirements.txt
+fonttools>=4.40                # genererer web-skrifttyper og logo (tools/make_web_assets.py)
+brotli>=1.0                    # woff2-komprimering til fonttools
+pymupdf>=1.24                  # renderer PDF til billede i QR-testen
+opencv-python-headless>=4.9    # aflæser QR-koder i testen

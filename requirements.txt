@@ -1,0 +1,5 @@
+# Runtime-afhængigheder (kun lokalt — hjemmesiden bruger ingen)
+openpyxl>=3.1      # læse/skrive songs.xlsx
+qrcode>=7.4        # QR-koder
+reportlab>=4.0     # PDF-spillekort
+Pillow>=10.0       # krævet af reportlab

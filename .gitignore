@@ -1,0 +1,28 @@
+# --- Python ---
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# --- macOS / editor ---
+.DS_Store
+.vscode/settings.json
+
+# --- Musikdatabasen ---
+# songs.xlsx kan indeholde interne noter og alle svarene. Den publiceres derfor
+# IKKE som standard. Tag selv backup (fx i Dropbox) – se README, "Backup".
+songs.xlsx
+~$*.xlsx
+data/backups/
+data/*.local.json
+*.tmp
+
+# --- Genererede arbejdsfiler (indeholder svarene på kortene) ---
+print/
+reports/
+demo/
+
+# --- Node (kun til den valgfri browsertest) ---
+node_modules/
+package-lock.json
+package.json

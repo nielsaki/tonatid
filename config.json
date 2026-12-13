@@ -1,0 +1,102 @@
+{
+  "_hjaelp": "Central konfiguration for Tónatíð. Felter, der starter med _, er kun forklaringer. Se README.md, afsnittet 'Konfiguration'.",
+
+  "game": {
+    "name": "Tónatíð",
+    "subtitle": "Føroyska tónleikaspælið"
+  },
+
+  "website": {
+    "_permanent_url": "Den PERMANENTE adresse, som QR-koderne peger på, fx https://brugernavn.github.io/tonatid/ eller https://tonatid.fo/. Produktionskort kan først laves, når den er sat. Må aldrig ændres efter print.",
+    "permanent_url": "",
+    "_test_url": "Midlertidig adresse til testkort (fx http://192.168.1.20:8000/). Tom = din computers lokale netværksadresse.",
+    "test_url": "",
+    "_default_service": "Standardvalg for nye besøgende: spotify, youtube eller auto.",
+    "default_service": "spotify",
+    "_auto_order": "Rækkefølgen, som valget 'Sjálvvirkið' (automatisk) bruger.",
+    "auto_order": ["spotify", "youtube"],
+    "_fallback_delay_ms": "Hvor længe siden venter, før den manuelle knap vises, hvis viderestillingen ikke gennemføres.",
+    "fallback_delay_ms": 1500,
+    "_public_fields": "Felter i den offentlige docs/data/songs.json. Tilføj artist/title/year KUN hvis det er i orden, at spillere kan slå svarene op.",
+    "public_fields": ["spotify", "youtube"]
+  },
+
+  "paths": {
+    "songs_xlsx": "songs.xlsx",
+    "id_registry": "data/id_registry.json",
+    "printed_registry": "data/printed.json",
+    "snapshot": "data/snapshot.local.json",
+    "site_dir": "docs",
+    "print_dir": "print",
+    "reports_dir": "reports",
+    "backups_dir": "data/backups"
+  },
+
+  "ids": {
+    "min_digits": 4
+  },
+
+  "validation": {
+    "year_min": 1900,
+    "_year_max": "null = indeværende år",
+    "year_max": null,
+    "require_verified": false,
+    "_similarity_threshold": "0-1. Hvor ens to navne/titler skal være for at blive meldt som mulig dublet.",
+    "similarity_threshold": 0.86
+  },
+
+  "card": {
+    "size_mm": 60,
+    "_qr_size_mm": "Den hvide QR-flade inkl. stille zone (hvid margen). Bliver automatisk mindre, hvis den ikke kan være der.",
+    "qr_size_mm": 34,
+    "_qr_error_correction": "L, M, Q eller H. Q tåler ridser og genskin fra laminering godt.",
+    "qr_error_correction": "Q",
+    "safe_margin_mm": 4.5,
+    "_bleed": "Baggrundsfarve ud over kortkanten. Forsiden har 0, så den mørkeblå kant er skærelinjen; bagsiden har lidt, så forskydning ved dobbeltsidet print ikke giver hvide kanter.",
+    "front_bleed_mm": 0,
+    "back_bleed_mm": 1.5
+  },
+
+  "print": {
+    "paper": "A4",
+    "printer_margin_mm": 6,
+    "gap_mm": 4,
+    "_columns_rows": "\"auto\" = så mange som der er plads til (12 ved 60 mm på A4).",
+    "columns": "auto",
+    "rows": "auto",
+    "_duplex": "long-edge (lang kant, standard) eller short-edge (kort kant).",
+    "duplex": "long-edge",
+    "_back_offset_mm": "[x, y] korrektion af bagsiderne, målt med testarket. Positiv x = mod højre, positiv y = op.",
+    "back_offset_mm": [0, 0],
+    "_cut_guides": "lines (skærelinjer i mellemrum og margen), marks (kun skæremærker i margenen) eller none.",
+    "cut_guides": "lines"
+  },
+
+  "colors": {
+    "navy": "#13233F",
+    "cream": "#F4EEE1",
+    "white": "#FFFFFF",
+    "red": "#C23B32",
+    "muted": "#6E7A91",
+    "cut_line": "#B5B5B5"
+  },
+
+  "fonts": {
+    "text": "fonts/FiraSans-Regular.ttf",
+    "text_italic": "fonts/FiraSans-Italic.ttf",
+    "text_semibold": "fonts/FiraSans-SemiBold.ttf",
+    "text_bold": "fonts/FiraSans-Bold.ttf",
+    "wordmark": "fonts/FiraSans-ExtraBold.ttf",
+    "year": "fonts/DMSerifDisplay-Regular.ttf"
+  },
+
+  "distribution_targets": [
+    {"label": "Før 1970", "from": null, "to": 1969, "target": 24},
+    {"label": "1970–1979", "from": 1970, "to": 1979, "target": 90},
+    {"label": "1980–1989", "from": 1980, "to": 1989, "target": 110},
+    {"label": "1990–1999", "from": 1990, "to": 1999, "target": 120},
+    {"label": "2000–2009", "from": 2000, "to": 2009, "target": 100},
+    {"label": "2010–2019", "from": 2010, "to": 2019, "target": 90},
+    {"label": "2020–2026", "from": 2020, "to": null, "target": 65}
+  ]
+}

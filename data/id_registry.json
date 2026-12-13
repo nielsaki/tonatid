@@ -1,0 +1,9 @@
+{
+ "_info": "Permanent register over udstedte kortnumre i Tónatíð. Vedligeholdes af tools/build.py. Ret ikke manuelt, og slet ikke filen: den sikrer, at et kortnummer aldrig genbruges.",
+ "last_issued": 2,
+ "issued": {
+  "0001": "2026-12-13",
+  "0002": "2026-12-13"
+ },
+ "retired": {}
+}

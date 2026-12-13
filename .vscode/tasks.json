@@ -1,0 +1,38 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Tónatíð: build (opdatér alt)",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/python tools/build.py",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "Tónatíð: validér songs.xlsx",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/python tools/validate_songs.py",
+      "problemMatcher": []
+    },
+    {
+      "label": "Tónatíð: testark (PDF)",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/python tools/generate_cards.py --test-sheet",
+      "problemMatcher": []
+    },
+    {
+      "label": "Tónatíð: lokal hjemmeside (port 8000)",
+      "type": "shell",
+      "command": "python3 -m http.server 8000 -d docs",
+      "isBackground": true,
+      "problemMatcher": []
+    },
+    {
+      "label": "Tónatíð: kør tests",
+      "type": "shell",
+      "command": "${workspaceFolder}/.venv/bin/python -m unittest discover -s tests && node --test tests/app.test.mjs",
+      "group": "test",
+      "problemMatcher": []
+    }
+  ]
+}
