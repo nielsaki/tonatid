@@ -179,15 +179,18 @@ computer** – hjemmesiden bruger aldrig API'et og har ingen nøgler.
 - Melder mulige **forkerte links**: en anden kunstner (måske en coverversion), en helt anden titel,
   et nummer, der ikke findes længere, eller et nummer, der ikke kan afspilles i landet i
   `spotify.market` (standard DK).
-- **Navne:** Viser, hvor Spotify staver kunstner eller titel anderledes (store/små bogstaver,
-  mellemrum, manglende accenter eller mulige stavefejl). De rettes kun med `--apply-names`, og det
-  gamle navn noteres i `notes`. Store/små bogstaver i *titler* ændres aldrig (Spotify skriver tit
-  "Hvert Ord Med Stort"), og dine accenter bevares, hvis Spotify har tabt dem.
+- **Kunstnernavne:** Viser, hvor Spotify staver kunstneren anderledes (store/små bogstaver,
+  mellemrum, accenter eller mulige stavefejl som "Faoe5" → "Faroe5"). De rettes kun med
+  `--apply-names`, og det gamle navn noteres i `notes`. Dine accenter bevares, hvis Spotify har tabt
+  dem, og ekstra ord som "Chase FO" eller "Hallur" for "Hallur Joensen" regnes for samme kunstner.
+- **Titler rettes aldrig automatisk.** Spotifys titler har tit stavefejl, "Hvert Ord Med Stort" og
+  tilføjelser som "(Duett við …)" eller " - Bonus". Afvigelser vises kun i en liste – ret selv i Excel,
+  hvis det er *din* titel, der er forkert.
 
 ```bash
 python3 tools/spotify_lookup.py --check          # vis, hvad der ville ske – skriv intet
 python3 tools/spotify_lookup.py                  # udfyld tomme felter (år, album, kilde) + notes
-python3 tools/spotify_lookup.py --apply-names    # … og ret også navne efter Spotify
+python3 tools/spotify_lookup.py --apply-names    # … og ret også kunstnernavne efter Spotify
 python3 tools/spotify_lookup.py --ids 0003-0040  # kun nogle kort
 python3 tools/spotify_lookup.py --refresh        # spørg Spotify igen i stedet for at bruge cachen
 python3 tools/build.py                           # bagefter
@@ -564,7 +567,7 @@ Efter en ændring: `python3 tools/build.py`.
 
 ```bash
 source .venv/bin/activate
-python3 -m unittest discover -s tests -v      # Python: 75 tests
+python3 -m unittest discover -s tests -v      # Python: 79 tests
 node --test tests/app.test.mjs                # hjemmesidens logik: 11 tests (kræver Node)
 ```
 
@@ -691,6 +694,8 @@ Kendte begrænsninger:
 - Hjemmesiden kan ikke se, om en sang er fjernet fra Spotify eller YouTube. Det skal opdages ved at
   spille, eller ved at klikke linkene igennem af og til. Lokalt melder `spotify_lookup.py --refresh`
   Spotify-numre, der ikke findes længere (YouTube kan ikke tjekkes).
+- Får `spotify_lookup.py` fejlen "certifikat kunne ikke kontrolleres", bruger værktøjet selv macOS'
+  certifikatliste; ellers dobbeltklik på *Install Certificates.command* i `/Applications/Python 3.x/`.
 - Spotifys udgivelsesdatoer er ofte ikke sangens oprindelige år (se afsnit 3). Brug dem som forslag.
 - Spotify og YouTube viser sangens titel på skærmen. Det er en spilleregel at lægge telefonen med
   skærmen nedad (se spillereglerne).

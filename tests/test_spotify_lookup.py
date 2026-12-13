@@ -221,6 +221,28 @@ class NameTests(SpotifyBase):
         self.assertEqual(c.status, "same")
         self.assertEqual(sl.compare_title("Testsangur eitt", "Heilt annað lag").status, "different")
 
+    def test_spotify_additions_and_punctuation_are_ignored(self):
+        for user, spotify in [("Testsangur 60'ini", "Testsangur 60´ini"),
+                              ("Testsangur til allar", "Testsangur til allar - Bonus"),
+                              ("Testsangur eru gull", "Testsangur Eru Gull (Duett Við TEST Onnur)"),
+                              ("Testsangur um kvøðið", "Testsangur um kvøðið...")]:
+            c = sl.compare_title(user, spotify)
+            self.assertEqual((c.status, c.suggestion), ("same", None), spotify)
+
+    def test_artist_with_extra_word_is_same_artist(self):
+        for user, spotify in [("TEST Chase", "TEST Chase FO"), ("TEST Hallur Joensen", "TEST Hallur")]:
+            c = sl.compare_artist(user, [spotify])
+            self.assertEqual((c.status, c.suggestion), ("same", None), spotify)
+            self.assertIn("kalder kunstneren", c.info[0])
+
+    def test_titles_are_never_changed_even_with_apply_names(self):
+        self.songs([{"artist": "TEST Kunstnar", "title": "Testsangur um kvodi", "spotify": sp(12)}])
+        fake = FakeSpotify([track(12, "Testsangur Um Kvøði", ["TEST Kunstnar"], "TEST P")])
+        result = self.run_lookup(fake, "--apply-names")
+        self.assertEqual(self.row(0)["title"], "Testsangur um kvodi")
+        self.assertEqual(result.findings[0].title_hint, ("Testsangur Um Kvøði", "match"))
+        self.assertEqual(self.row(0)["year"], 1987)   # en titelhenvisning stopper ikke årstallet
+
     def test_names_only_changed_with_apply_names(self):
         self.songs([{"artist": "TEST kunstnar", "title": "Testsangur átta", "spotify": sp(9)}])
         fake = FakeSpotify([track(9, "Testsangur átta", ["TEST Kunstnar"], "TEST P")])
@@ -294,6 +316,13 @@ class ClientTests(SpotifyBase):
     def test_secrets_are_ignored_by_git(self):
         for name in ("spotify.local.json", "data/spotify_cache.local.json"):
             self.assertTrue(sl.is_git_ignored(ROOT / name) in (True, None), name)
+
+    def test_https_keeps_certificate_checks_on(self):
+        ctx = sl.ssl_context()
+        self.assertEqual(ctx.verify_mode, sl.ssl.CERT_REQUIRED)
+        self.assertTrue(ctx.check_hostname)
+        if any(os.path.exists(b) for b in sl.CA_BUNDLES):
+            self.assertTrue(ctx.cert_store_stats()["x509_ca"] or ctx.get_ca_certs())
 
     def test_set_note_keeps_your_notes(self):
         self.assertEqual(sl.set_note("min note | Spotify-tjek: gammel", "ny"), "min note | Spotify-tjek: ny")

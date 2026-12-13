@@ -6,7 +6,7 @@ kræver en Spotify-udviklerapp – se README, afsnittet "Spotify-opslag".
 
     python3 tools/spotify_lookup.py --check          # vis, hvad der ville ske – skriv intet
     python3 tools/spotify_lookup.py                  # udfyld TOMME felter: år, album, kilde
-    python3 tools/spotify_lookup.py --apply-names    # … og ret kunstner/titel efter Spotify
+    python3 tools/spotify_lookup.py --apply-names    # … og ret kunstnernavne efter Spotify
     python3 tools/spotify_lookup.py --ids 0003-0040  # kun nogle kort
     python3 tools/spotify_lookup.py --refresh        # spørg Spotify igen (ellers bruges cachen)
 
@@ -28,6 +28,7 @@ import difflib
 import json
 import os
 import re
+import ssl
 import subprocess
 import sys
 import time
@@ -123,16 +124,47 @@ def load_credentials(cfg: core.Config) -> tuple[str, str]:
 # HTTP og Spotify Web API
 # ---------------------------------------------------------------------------
 
+CA_BUNDLES = ("/etc/ssl/cert.pem",                       # macOS (Apples liste)
+              "/etc/ssl/certs/ca-certificates.crt",     # Debian/Ubuntu
+              "/etc/pki/tls/certs/ca-bundle.crt")       # Fedora/RHEL
+_ssl_context: ssl.SSLContext | None = None
+
+
+def ssl_context() -> ssl.SSLContext:
+    """HTTPS med certifikatkontrol. Python fra python.org på macOS har ingen rodcertifikater, før man
+    kører 'Install Certificates.command' – så bruges certifi (hvis installeret) eller systemets liste.
+    Kontrollen slås aldrig fra."""
+    global _ssl_context
+    if _ssl_context is None:
+        ctx = ssl.create_default_context()
+        if not ctx.cert_store_stats().get("x509_ca") and not ctx.get_ca_certs():
+            try:
+                import certifi
+                ctx.load_verify_locations(certifi.where())
+            except ImportError:
+                for bundle in CA_BUNDLES:
+                    if os.path.exists(bundle):
+                        ctx.load_verify_locations(bundle)
+                        break
+        _ssl_context = ctx
+    return _ssl_context
+
+
 def urllib_transport(method: str, url: str, headers: dict, body: bytes | None):
     """(status, headers med små bogstaver, body). Kan udskiftes i testene."""
     request = urllib.request.Request(url, data=body, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(request, timeout=20) as resp:
+        with urllib.request.urlopen(request, timeout=20, context=ssl_context()) as resp:
             return resp.status, {k.lower(): v for k, v in resp.headers.items()}, resp.read()
     except urllib.error.HTTPError as exc:
         return exc.code, {k.lower(): v for k, v in (exc.headers or {}).items()}, exc.read()
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        raise ToolError(f"Kunne ikke kontakte Spotify ({getattr(exc, 'reason', exc)}). Er du på nettet?")
+        reason = getattr(exc, "reason", exc)
+        if isinstance(reason, ssl.SSLCertVerificationError):
+            raise ToolError(f"Spotifys HTTPS-certifikat kunne ikke kontrolleres ({reason.verify_message}). Bruger du "
+                            "Python fra python.org, så dobbeltklik på 'Install Certificates.command' i mappen "
+                            "/Applications/Python 3.x/ og prøv igen.")
+        raise ToolError(f"Kunne ikke kontakte Spotify ({reason}). Er du på nettet?")
 
 
 def _json(body: bytes, default=None):
@@ -334,7 +366,12 @@ def _ratio(a: str, b: str) -> float:
 
 
 def _non_ascii(text: str) -> int:
-    return sum(1 for ch in text if ord(ch) > 127)
+    """Antal ikke-ASCII-BOGSTAVER (ð, ø, á …) – tegn som ´ ’ … tæller ikke."""
+    return sum(1 for ch in text if ord(ch) > 127 and ch.isalpha())
+
+
+def _words(text: str) -> set[str]:
+    return set(core.fold(text).split())
 
 
 def version_tag(name: str) -> str | None:
@@ -355,10 +392,12 @@ def base_title(name: str) -> str:
     text = name or ""
     if " - " in text:
         head, tail = text.split(" - ", 1)
-        if VERSION_WORDS.search(tail) or HARMLESS_TAGS.search(tail) or re.match(r"(from|frá|úr)\b", tail, re.I):
+        if (VERSION_WORDS.search(tail) or HARMLESS_TAGS.search(tail)
+                or re.match(r"(from|fra|frá|úr|bonus)\b", tail, re.I)):
             text = head
-    text = re.sub(r"\s*\((?:[^)]*(?:remaster|live|version|edit|mix|feat|ft\.|with|demo|mono|stereo)[^)]*)\)",
-                  "", text, flags=re.I)
+    text = re.sub(r"\s*[(\[](?:[^)\]]*(?:remaster|live|version|edit|mix|feat|ft\.|with|demo|mono|stereo|bonus|"
+                  r"duett?|saman við|við )[^)\]]*)[)\]]", "", text, flags=re.I)
+    text = re.sub(r"\s*(\.\.\.|…)\s*$", "", text)
     return core.clean_text(text) or ""
 
 
@@ -371,6 +410,18 @@ def _prefer(user: str, spotify: str) -> str | None:
     if user.casefold() != spotify.casefold() and _non_ascii(spotify) < _non_ascii(user):
         return None   # Spotify har tabt accenterne (ø, á, ð …) – behold din
     return spotify
+
+
+def _related_name(user: str, names: list[str]) -> str | None:
+    """Et Spotify-navn, hvor alle ord i det korteste navn står i det længste – fx 'Chase' og 'Chase FO'.
+    Kræver mindst ét ord på 3+ bogstaver, så 'P' alene ikke matcher."""
+    uw = _words(user)
+    for name in names:
+        nw = _words(name)
+        small = uw if len(uw) <= len(nw) else nw
+        if small and (uw <= nw or nw <= uw) and any(len(w) >= 3 for w in small) and uw != nw:
+            return name
+    return None
 
 
 @dataclass
@@ -392,7 +443,7 @@ def compare_artist(user: str, spotify_names: list[str]) -> Comparison:
         suggestion = _prefer(user, whole)
         return Comparison("match" if suggestion else "same", suggestion, info)
     tokens = ARTIST_SEPARATORS.split(user)
-    out, used, matched, similar = list(tokens), set(), 0, 0
+    out, used, matched, similar, aliases = list(tokens), set(), 0, 0, []
     for i in range(0, len(tokens), 2):
         key = _nospace(tokens[i])
         if not key:
@@ -401,6 +452,13 @@ def compare_artist(user: str, spotify_names: list[str]) -> Comparison:
             out[i] = _prefer(tokens[i], by_key[key]) or tokens[i]
             used.add(by_key[key])
             matched += 1
+            continue
+        related = _related_name(tokens[i], names)
+        if related:
+            used.add(related)
+            matched += 1
+            if _nospace(related) != key:
+                aliases.append(related)
             continue
         best = max(names, key=lambda n: _ratio(key, _nospace(n)))
         if _ratio(key, _nospace(best)) >= 0.8:
@@ -412,7 +470,7 @@ def compare_artist(user: str, spotify_names: list[str]) -> Comparison:
         if _ratio(_nospace(user), _nospace(best)) >= 0.8:
             return Comparison("similar", best)
         return Comparison("different")
-    info = []
+    info = [f"Spotify kalder kunstneren '{a}'" for a in aliases]
     missing = [n for n in names if n not in used]
     if missing:
         info.append(f"Spotify nævner også: {', '.join(missing)}")
@@ -423,24 +481,21 @@ def compare_artist(user: str, spotify_names: list[str]) -> Comparison:
 
 
 def compare_title(user: str, spotify_name: str) -> Comparison:
+    """Titler rettes aldrig automatisk: Spotifys titler har tit stavefejl ('Contry'), 'Hvert Ord Med Stort'
+    og tilføjelser. suggestion er derfor kun Spotifys titel til gennemsyn."""
     if not user or not spotify_name:
         return Comparison("same")
     base = base_title(spotify_name)
-    fu, fs = core.fold_title(user).replace(" ", ""), core.fold_title(spotify_name).replace(" ", "")
+    fu, fs = core.fold_title(user).replace(" ", ""), core.fold_title(base).replace(" ", "")
     if not fu or not fs:
         return Comparison("same")
     if fu == fs:
-        # Samme ord. Foreslå kun at tilføje accenter, du mangler – aldrig at ændre store/små bogstaver
-        # (Spotify skriver tit 'Hver Ord Med Stort', mens færøske titler skrives med lille).
-        candidate = spotify_name if _nospace(user) == _nospace(spotify_name) else base
-        if (_nospace(user) == _nospace(candidate) and candidate.casefold() != user.casefold()
-                and _non_ascii(candidate) > _non_ascii(user)):
-            return Comparison("match", candidate)
-        if candidate != user and candidate.casefold() != user.casefold():
-            return Comparison("same", None, [f"Spotify skriver titlen '{spotify_name}'"])
+        # Samme bogstaver. Nævn det kun, hvis Spotify har accenter (ð, ø, á …), som din titel mangler.
+        if _non_ascii(base) > _non_ascii(user):
+            return Comparison("match", spotify_name)
         return Comparison("same")
     if _ratio(fu, fs) >= 0.75:
-        return Comparison("similar", base)
+        return Comparison("similar", spotify_name)
     if fu in fs or fs in fu:
         return Comparison("same", None, [f"Spotify skriver titlen '{spotify_name}'"])
     return Comparison("different")
@@ -486,7 +541,8 @@ class Finding:
     chosen: dict | None = None                       # udgivelsen, årstallet kommer fra
     spotify_year: int | None = None
     fill: dict = field(default_factory=dict)         # felt → værdi (kun tomme felter)
-    names: dict = field(default_factory=dict)        # felt → (forslag, slags)
+    names: dict = field(default_factory=dict)        # kun "artist" → (forslag, slags); rettes med --apply-names
+    title_hint: tuple | None = None                  # (Spotifys titel, slags) – rettes aldrig automatisk
     problems: list = field(default_factory=list)     # bør tjekkes: forkert link? fjernet?
     year_notes: list = field(default_factory=list)   # hvorfor årstallet ikke blev udfyldt
     info: list = field(default_factory=list)
@@ -513,7 +569,7 @@ def analyze(song: core.Song, track: dict | None, versions: list[dict], cfg: core
     if title.status == "different":
         f.problems.append(f"Spotify siger titel '{track.get('name')}' – forkert link?")
     elif title.suggestion:
-        f.names["title"] = (title.suggestion, title.status)
+        f.title_hint = (title.suggestion, title.status)
     f.info += artist.info + title.info
     if market and track.get("is_playable") is False:
         f.problems.append(f"kan ikke afspilles i {market} på Spotify")
@@ -667,15 +723,20 @@ def report_markdown(result: RunResult, cfg: core.Config, market: str, check: boo
     out += ["", f"## Mulige problemer med linket ({len(problems)})", "", "| Kort | Sang | Problem |", "|---|---|---|"]
     out += [f"| {f.song.id} | {_md(f.song.name)} | {_md('; '.join(f.problems))} |" for f in problems]
     state = "rettet (--apply-names)" if apply_names and not check else "ikke rettet – kør med --apply-names"
-    out += ["", f"## Navne: Spotifys stavemåde ({len(names)}, {state})", "",
+    out += ["", f"## Kunstnernavne: Spotifys stavemåde ({len(names)}, {state})", "",
             "*stavemåde* = samme navn med andre store/små bogstaver, mellemrum eller accenter. "
-            "*stavefejl?* = næsten ens – tjek, at det er den samme sang.", "",
-            "| Kort | Felt | I Excel | På Spotify | Slags |", "|---|---|---|---|---|"]
+            "*stavefejl?* = næsten ens – tjek, at det er den samme kunstner.", "",
+            "| Kort | I Excel | På Spotify | Slags |", "|---|---|---|---|"]
     for f in names:
-        for name, (value, kind) in f.names.items():
-            label = "kunstner" if name == "artist" else "titel"
-            out.append(f"| {f.song.id} | {label} | {_md(getattr(f.song, name))} | {_md(value)} | "
-                       f"{'stavemåde' if kind == 'match' else 'stavefejl?'} |")
+        value, kind = f.names["artist"]
+        out.append(f"| {f.song.id} | {_md(f.song.artist)} | {_md(value)} | "
+                   f"{'stavemåde' if kind == 'match' else 'stavefejl?'} |")
+    hints = [f for f in findings if f.title_hint]
+    out += ["", f"## Titler, Spotify staver anderledes ({len(hints)}) – rettes aldrig automatisk", "",
+            "Spotifys titler har tit stavefejl, 'Hvert Ord Med Stort' og tilføjelser. Ret kun i Excel, hvis "
+            "*din* titel er forkert.", "",
+            "| Kort | Kunstner | I Excel | På Spotify |", "|---|---|---|---|"]
+    out += [f"| {f.song.id} | {_md(f.song.artist)} | {_md(f.song.title)} | {_md(f.title_hint[0])} |" for f in hints]
     if info:
         out += ["", f"## Til orientering ({len(info)})", ""]
         out += [f"- {f.song.id} {_md(f.song.name)}: {_md('; '.join(f.info))}" for f in info]
@@ -763,15 +824,14 @@ def print_result(result: RunResult, check: bool, apply_names: bool, limit: int =
             [f"{f.song.id} {f.song.name}: {'; '.join(f.year_notes)}" for f in f_all if f.year_notes])
     section("Mulige problemer med linket",
             [f"{f.song.id} {f.song.name}: {'; '.join(f.problems)}" for f in f_all if f.problems])
-    names = []
-    for f in f_all:
-        for name, (value, kind) in f.names.items():
-            label = "kunstner" if name == "artist" else "titel"
-            names.append(f"{f.song.id} {label}: '{getattr(f.song, name)}' → '{value}'"
-                         + ("" if kind == "match" else "  (stavefejl? tjek)"))
+    names = [f"{f.song.id} '{f.song.artist}' → '{f.names['artist'][0]}'"
+             + ("" if f.names["artist"][1] == "match" else "  (stavefejl? tjek)") for f in f_all if f.names]
     applied = apply_names and not check
-    section("Navne rettet efter Spotify" if applied else "Navne, Spotify staver anderledes (kør med --apply-names)",
-            names)
+    section("Kunstnernavne rettet efter Spotify" if applied
+            else "Kunstnernavne, Spotify staver anderledes (rettes med --apply-names)", names)
+    section("Titler, Spotify staver anderledes – rettes aldrig automatisk (ret selv, hvis DIN er forkert)",
+            [f"{f.song.id} {f.song.artist}: '{f.song.title}' – Spotify: '{f.title_hint[0]}'"
+             for f in f_all if f.title_hint])
     section("Fejl", [f"{f.song.id} {f.song.name}: {f.error}" for f in f_all if f.error]
             + result.notices + result.skipped)
     if not check:
@@ -792,7 +852,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(
         description="Hent årstal, album og officielle navne fra Spotify (kun lokalt, kræver en udviklerapp).")
     ap.add_argument("--check", action="store_true", help="vis kun, hvad der ville ske – skriv intet i songs.xlsx")
-    ap.add_argument("--apply-names", action="store_true", help="ret også kunstner/titel til Spotifys stavemåde")
+    ap.add_argument("--apply-names", action="store_true",
+                    help="ret også kunstnernavne til Spotifys stavemåde (titler rettes aldrig automatisk)")
     ap.add_argument("--ids", help="kun disse kort, fx '0003-0040, 0101'")
     ap.add_argument("--refresh", action="store_true", help="spørg Spotify igen i stedet for at bruge cachen")
     ap.add_argument("--no-search", action="store_true", help="søg ikke efter andre udgivelser af sangen")
