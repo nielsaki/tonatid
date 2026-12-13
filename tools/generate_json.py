@@ -57,7 +57,13 @@ def step_write_json(cfg: core.Config, val: core.Validation) -> None:
     status = "opdateret" if changed["songs.json"] else "uændret"
     fields = ", ".join(cfg["website"]["public_fields"])
     print(f"   {site / 'data' / 'songs.json'}: {len(val.complete)} kort ({status}; felter: {fields})")
-    others = [name for name, did in changed.items() if did and name != "songs.json"]
+    if cfg["website"].get("play_without_cards", True):
+        status = "opdateret" if changed[core.ANSWERS_FILE] else "uændret"
+        print(f"   {site / 'data' / core.ANSWERS_FILE}: kodede svar til 'Tak eitt kort' ({status}; "
+              "ikke læselige ved et kig, men kan afkodes af den, der vil snyde)")
+    elif changed[core.ANSWERS_FILE]:
+        print(f"   {site / 'data' / core.ANSWERS_FILE}: slettet (website.play_without_cards er false)")
+    others = [name for name, did in changed.items() if did and name not in ("songs.json", core.ANSWERS_FILE)]
     if others:
         print(f"   Opdaterede også: {', '.join(others)}")
     print(f"   Lokal fuld udgave (ikke offentlig): {cfg.path('reports_dir') / 'songs_full.json'}")

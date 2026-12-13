@@ -418,6 +418,44 @@ class JsonTests(BaseCase):
         self.assertEqual(json.loads(text)["0001"]["artist"], "TEST Æ")
         self.assertEqual(json.loads(text)["0001"]["year"], 1961)
 
+    # Samme testvektor som i tests/app.test.mjs – så Python og browseren koder ens.
+    ANSWER_VECTOR = ("0042", 1987, "TEST Ðóra á Ørindi", "Sangur um ævi",
+                     "Uh5ktks7Rv6slfnnLVsOEXKndpAMp96YbF6snr9738/yCNurTAS8w3rAeUUZVZ80")
+
+    def test_answer_encoding_matches_browser_vector(self):
+        card_id, year, artist, title, encoded = self.ANSWER_VECTOR
+        self.assertEqual(core.encode_answer(card_id, year, artist, title), encoded)
+        self.assertEqual(core.decode_answer(card_id, encoded), [year, artist, title])
+        self.assertNotEqual(core.encode_answer("0043", year, artist, title), encoded)
+
+    def test_answers_file_is_coded_and_only_has_complete_songs(self):
+        self.ws.write([song(1, artist="TEST Ðóra á Ørindi", title="Testsangur um ævi"),
+                       song(2, year=None), song(3, spotify=None, youtube=yt(3))])
+        self.assertEqual(generate_json.main(["--config", str(self.ws.config_path)]), 0)
+        site = self.ws.cfg.path("site_dir")
+        raw = (site / "data" / "answers.json").read_text(encoding="utf-8")
+        answers = json.loads(raw)
+        self.assertEqual(sorted(answers), ["0001", "0003"])          # 0002 er ufuldstændig
+        for plain in ("TEST", "Testsangur", "Ðóra", "1961"):
+            self.assertNotIn(plain, raw)                              # ikke læseligt ved et kig
+        self.assertEqual(core.decode_answer("0001", answers["0001"]),
+                         [1961, "TEST Ðóra á Ørindi", "Testsangur um ævi"])
+        site_config = (site / "site-config.js").read_text(encoding="utf-8")
+        self.assertIn('"playWithoutCards": true', site_config)
+        self.assertIn('"answersUrl": "data/answers.json"', site_config)
+
+    def test_play_without_cards_off_removes_answers(self):
+        self.ws.write([song(1)])
+        self.ws.assign()
+        site = self.ws.cfg.path("site_dir")
+        core.write_site_files(self.ws.validate(), self.ws.cfg)
+        self.assertTrue((site / "data" / "answers.json").exists())
+        self.ws.cfg.data["website"]["play_without_cards"] = False
+        changed = core.write_site_files(self.ws.validate(), self.ws.cfg)
+        self.assertTrue(changed["answers.json"])
+        self.assertFalse((site / "data" / "answers.json").exists())
+        self.assertIn('"playWithoutCards": false', (site / "site-config.js").read_text(encoding="utf-8"))
+
     def test_statistics(self):
         self.ws.write([song(1, year=1965, verified="ja"), song(2, year=1972, youtube=yt(2)),
                        song(3, year=1975, spotify=None), song(4, year=2021)])

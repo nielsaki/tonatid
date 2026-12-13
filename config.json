@@ -18,7 +18,9 @@
     "_fallback_delay_ms": "Hvor længe siden venter, før den manuelle knap vises, hvis viderestillingen ikke gennemføres.",
     "fallback_delay_ms": 1500,
     "_public_fields": "Felter i den offentlige docs/data/songs.json. Tilføj artist/title/year KUN hvis det er i orden, at spillere kan slå svarene op.",
-    "public_fields": ["spotify", "youtube"]
+    "public_fields": ["spotify", "youtube"],
+    "_play_without_cards": "true = knappen 'Tak eitt kort' på forsiden, så man kan spille uden de fysiske kort. Årstal, kunstner og titel lægges KODET i docs/data/answers.json: de kan ikke læses ved et kig, men en, der vil snyde, kan afkode dem. false = ingen knap og ingen svar på hjemmesiden.",
+    "play_without_cards": true
   },
 
   "paths": {

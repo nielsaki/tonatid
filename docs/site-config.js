@@ -9,5 +9,7 @@ window.TONATID_CONFIG = {
   ],
   "fallbackDelayMs": 1500,
   "dataUrl": "data/songs.json",
-  "idDigits": 4
+  "idDigits": 4,
+  "playWithoutCards": true,
+  "answersUrl": "data/answers.json"
 };

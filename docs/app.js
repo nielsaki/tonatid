@@ -29,7 +29,9 @@
     fallbackDelayMs: 1500,
     dataUrl: 'data/songs.json',
     idDigits: 4,
-    fetchTimeoutMs: 12000
+    fetchTimeoutMs: 12000,
+    playWithoutCards: true,
+    answersUrl: 'data/answers.json'
   };
 
   // Kun disse domæner må der viderestilles til.
@@ -39,6 +41,9 @@
   };
   var CHOICES = ['auto', 'spotify', 'youtube'];
   var STORAGE_KEY = 'tonatid.service';
+  // "Tak eitt kort" (sessionStorage: gælder kun denne spilleaften/fane).
+  var DRAWN_KEY = 'tonatid.drawn';
+  var CURRENT_KEY = 'tonatid.current';
 
   // ---------------------------------------------------------------- ren logik
 
@@ -55,6 +60,7 @@
     Object.keys(SERVICES).forEach(function (s) { if (order.indexOf(s) === -1) order.push(s); });
     cfg.autoOrder = order;
     if (CHOICES.indexOf(cfg.defaultService) === -1) cfg.defaultService = 'spotify';
+    cfg.playWithoutCards = cfg.playWithoutCards !== false;
     return cfg;
   }
 
@@ -121,6 +127,114 @@
     try { storage.setItem(STORAGE_KEY, value); return true; } catch (e) { return false; }
   }
 
+  // ---- "Tak eitt kort": spil uden de fysiske kort
+
+  /**
+   * Svarene i data/answers.json er kodet med kortnummeret som nøgle. Det er IKKE kryptering –
+   * kun så de ikke kan læses ved et kig. Skal svare nøjagtigt til encode_answer() i tools/core.py.
+   */
+  function answerKeystream(id, length) {
+    var seed = new TextEncoder().encode('tonatid:' + id);
+    var state = 0x811C9DC5;                               // FNV-1a
+    for (var i = 0; i < seed.length; i++) state = Math.imul(state ^ seed[i], 0x01000193) >>> 0;
+    var out = new Uint8Array(length);
+    for (var j = 0; j < length; j++) {                    // LCG; den øverste byte bruges
+      state = (Math.imul(state, 1103515245) + 12345) >>> 0;
+      out[j] = state >>> 24;
+    }
+    return out;
+  }
+
+  /** → { year, artist, title } eller null, hvis svaret ikke kan læses. */
+  function decodeAnswer(id, encoded) {
+    try {
+      var bin = atob(encoded);
+      var key = answerKeystream(id, bin.length);
+      var bytes = new Uint8Array(bin.length);
+      for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i) ^ key[i];
+      var a = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+      if (!Array.isArray(a) || typeof a[0] !== 'number' || typeof a[1] !== 'string' || typeof a[2] !== 'string') {
+        return null;
+      }
+      return { year: a[0], artist: a[1], title: a[2] };
+    } catch (e) {
+      return null;
+    }
+  }
+
+  /** Kort, der kan trækkes: har et svar og et link til den valgte (eller den anden) tjeneste. */
+  function playableIds(db, answers, choice, autoOrder) {
+    if (!db || !answers) return [];
+    return Object.keys(db).filter(function (id) {
+      return typeof answers[id] === 'string' && !resolveSong(db[id], choice, autoOrder).error;
+    }).sort();
+  }
+
+  /**
+   * Trækker et tilfældigt kort, som ikke er trukket før. Er alle brugt, begyndes forfra
+   * (reset: true) – dog ikke med det kort, der lige har været.
+   * → { id, reset, drawn } eller null, hvis der ingen kort er.
+   */
+  function pickCard(ids, drawn, random) {
+    if (!ids || !ids.length) return null;
+    drawn = drawn || [];
+    var seen = {};
+    drawn.forEach(function (id) { seen[id] = true; });
+    var left = ids.filter(function (id) { return !seen[id]; });
+    var reset = !left.length;
+    if (reset) {
+      var last = drawn[drawn.length - 1];
+      left = ids.length > 1 ? ids.filter(function (id) { return id !== last; }) : ids.slice();
+    }
+    var r = (random || Math.random)();
+    var id = left[Math.min(left.length - 1, Math.floor(r * left.length))];
+    return { id: id, reset: reset, drawn: (reset ? [] : drawn).concat([id]) };
+  }
+
+  function readDrawn(storage) {
+    try {
+      var v = JSON.parse(storage.getItem(DRAWN_KEY) || '[]');
+      return Array.isArray(v) ? v.filter(function (x) { return typeof x === 'string'; }) : [];
+    } catch (e) {
+      return [];
+    }
+  }
+
+  function saveDrawn(list, storage) {
+    try { storage.setItem(DRAWN_KEY, JSON.stringify(list)); } catch (e) { /* privat tilstand o.l. */ }
+  }
+
+  /** Kortet, der er åbent i vinduet – så det ikke går tabt, hvis telefonen genindlæser fanen. */
+  function readCurrent(storage) {
+    try {
+      var v = JSON.parse(storage.getItem(CURRENT_KEY) || 'null');
+      return v && typeof v.id === 'string' ? { id: v.id, shown: v.shown === true } : null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  function saveCurrent(current, storage) {
+    try {
+      if (current) storage.setItem(CURRENT_KEY, JSON.stringify(current));
+      else storage.removeItem(CURRENT_KEY);
+    } catch (e) { /* privat tilstand o.l. */ }
+  }
+
+  /** localStorage/sessionStorage, eller en midlertidig erstatning, hvis browseren nægter adgang. */
+  function safeStorage(name) {
+    try {
+      var s = window[name];
+      if (s) return s;
+    } catch (e) { /* fx når cookies er blokeret */ }
+    var data = {};
+    return {
+      getItem: function (k) { return Object.prototype.hasOwnProperty.call(data, k) ? data[k] : null; },
+      setItem: function (k, v) { data[k] = String(v); },
+      removeItem: function (k) { delete data[k]; }
+    };
+  }
+
   // Tekster (færøsk). {id} og {service} udskiftes.
   var TEXT = {
     loading: 'Opnar sangin…',
@@ -130,6 +244,7 @@
       'no-link': ['Ongin leinkja', 'Kort {id} hevur enn onga leinkju til Spotify ella YouTube.'],
       'bad-link': ['Leinkjan kann ikki opnast', 'Leinkjan til kort {id} er hvørki til Spotify ella YouTube og verður tí ikki opnað.'],
       'missing-json': ['Sangskráin manglar', 'Sangskráin (data/songs.json) finst ikki á heimasíðuni. Tann, ið umsitur spælið, má dagføra síðuna.'],
+      'missing-answers': ['Svarini mangla', 'Svarini (data/answers.json) finnast ikki á heimasíðuni. Tann, ið umsitur spælið, má dagføra síðuna.'],
       'bad-json': ['Sangskráin er skadd', 'Sangskráin kundi ikki lesast. Royn aftur um eina løtu.'],
       server: ['Feilur á heimasíðuni', 'Sangskráin kundi ikki heintast (HTTP {status}). Royn aftur um eina løtu.'],
       network: ['Einki samband', 'Sangskráin kundi ikki heintast. Kanna netsambandið og royn aftur.'],
@@ -144,7 +259,15 @@
       youtube: 'YouTube verður brúkt. Manglar leinkja til YouTube, verður Spotify brúkt.'
     },
     manualInvalid: 'Skriva bert tøl, t.d. 0235.',
-    manualUnknown: 'Einki kort hevur nummarið {id}.'
+    manualUnknown: 'Einki kort hevur nummarið {id}.',
+    manualOpened: 'Kort {id} varð opnað í {service}.',
+    manualOpen: 'Opna kort {id} í {service}',
+    draw: {
+      title: 'Kort {id}',
+      reshuffled: 'Øll kortini eru brúkt. Byrjað verður av nýggjum.',
+      empty: 'Enn eru eingi kort at spæla við.',
+      badAnswer: 'Svarið kundi ikki lesast.'
+    }
   };
 
   function fill(template, values) {
@@ -167,12 +290,21 @@
 
   /** Henter songs.json. Fejl får en kode: missing-json, server, bad-json, network, offline. */
   function fetchSongs(cfg, fetchFn, nav) {
+    return fetchJson(cfg.dataUrl, 'missing-json', cfg, fetchFn, nav);
+  }
+
+  /** Henter de kodede svar (data/answers.json). Manglende fil → missing-answers. */
+  function fetchAnswers(cfg, fetchFn, nav) {
+    return fetchJson(cfg.answersUrl, 'missing-answers', cfg, fetchFn, nav);
+  }
+
+  function fetchJson(url, missingCode, cfg, fetchFn, nav) {
     var controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
     var timer = controller ? setTimeout(function () { controller.abort(); }, cfg.fetchTimeoutMs) : null;
     var opts = { cache: 'no-cache', credentials: 'omit' };
     if (controller) opts.signal = controller.signal;
-    return fetchFn(cfg.dataUrl, opts).then(function (res) {
-      if (res.status === 404) throw makeError('missing-json', 404);
+    return fetchFn(url, opts).then(function (res) {
+      if (res.status === 404) throw makeError(missingCode, 404);
       if (!res.ok) throw makeError('server', res.status);
       return res.text().then(function (txt) {
         var data;
@@ -197,8 +329,10 @@
     var cfg = getConfig();
     var doc = document;
     var $ = function (id) { return doc.getElementById(id); };
-    var storage = window.localStorage;
+    var storage = safeStorage('localStorage');
+    var session = safeStorage('sessionStorage');
     var songsPromise = null;
+    var answersPromise = null;
 
     function loadSongs() {
       if (!songsPromise) {
@@ -206,6 +340,14 @@
         songsPromise.catch(function () { songsPromise = null; }); // tillad nyt forsøg
       }
       return songsPromise;
+    }
+
+    function loadAnswers() {
+      if (!answersPromise) {
+        answersPromise = fetchAnswers(cfg, window.fetch.bind(window), window.navigator);
+        answersPromise.catch(function () { answersPromise = null; });
+      }
+      return answersPromise;
     }
 
     // Navn og undertitel fra config.json (HTML'en har dem også som standard).
@@ -273,6 +415,16 @@
       });
     }
 
+    /** Åbner linket i en ny fane. null = browseren blokerede det. */
+    function openTab(url) {
+      var w = null;
+      try { w = window.open(url, '_blank'); } catch (e) { w = null; }
+      if (w) {
+        try { w.opener = null; } catch (e) { /* den nye fane må ikke kunne styre forsiden */ }
+      }
+      return w;
+    }
+
     // ---- forside
     function homeMode() {
       $('home').hidden = false;
@@ -295,34 +447,198 @@
       });
       updateHint(current);
 
+      // Indtastet nummer: sangen åbnes i en NY FANE (forsiden bliver stående). Har telefonen
+      // Spotify- eller YouTube-appen, er det telefonen, der afgør, om linket åbner appen.
       var form = $('manual');
       var input = $('card-id');
       var error = $('manual-error');
+      var result = $('manual-result');
+      var openLink = $('manual-open');
+      var db = null;   // sangskráin, når den er hentet
+      function keep(d) { db = d; return d; }
       function setError(msg) {
         error.textContent = msg || '';
         error.hidden = !msg;
         input.setAttribute('aria-invalid', msg ? 'true' : 'false');
       }
-      input.addEventListener('input', function () { setError(''); });
+      function clearResult() {
+        result.hidden = true;
+        openLink.hidden = true;
+      }
+      input.addEventListener('input', function () { setError(''); clearResult(); });
+      input.addEventListener('focus', function () { loadSongs().then(keep, function () {}); });
+
+      /**
+       * inGesture: kaldt direkte i trykket på "Spæl". Kun da må browseren åbne en ny fane;
+       * ellers (eller hvis den nye fane blev blokeret) vises et rigtigt link, man kan trykke på.
+       */
+      function openCard(id, songs, inGesture) {
+        if (!hasSong(songs, id)) { setError(fill(TEXT.manualUnknown, { id: id })); input.focus(); return; }
+        var r = resolveSong(songs[id], readChoice(cfg, storage), cfg.autoOrder);
+        if (r.error) { setError(errorText(r.error, { id: id }).text); return; }
+        var label = SERVICES[r.service].label;
+        var notes = r.fallback ?
+          [fill(TEXT.fallbackNote, { preferred: SERVICES[r.preferred].label, service: label })] : [];
+        if (inGesture && openTab(r.url)) {
+          notes.unshift(fill(TEXT.manualOpened, { id: id, service: label }));
+          input.value = '';
+        } else {
+          openLink.href = r.url;
+          openLink.textContent = fill(TEXT.manualOpen, { id: id, service: label });
+          openLink.hidden = false;
+          openLink.focus();
+        }
+        result.textContent = notes.join(' ');
+        result.hidden = !notes.length;
+      }
+
       form.addEventListener('submit', function (ev) {
         ev.preventDefault();
+        setError('');
+        clearResult();
         var id = normalizeId(input.value, cfg.idDigits);
         if (!id) { setError(TEXT.manualInvalid); input.focus(); return; }
+        if (db) { openCard(id, db, true); return; }
         var button = form.querySelector('button');
         button.disabled = true;
-        loadSongs().then(function (db) {
+        loadSongs().then(function (d) {
           button.disabled = false;
-          if (!hasSong(db, id)) { setError(fill(TEXT.manualUnknown, { id: id })); input.focus(); return; }
-          window.location.assign('?id=' + encodeURIComponent(id));
+          openCard(id, keep(d), false);
         }, function (err) {
           button.disabled = false;
           setError(errorText(err.code || 'network', { status: err.status }).text);
         });
       });
 
-      // Hent sangskráin i baggrunden, så manuel indtastning går hurtigt.
+      if (cfg.playWithoutCards) {
+        drawMode();
+      } else {
+        $('draw-panel').hidden = true;
+      }
+
+      // Hent sangskráin (og svarene) i baggrunden, så det går hurtigt bagefter.
       var idle = window.requestIdleCallback || function (fn) { return setTimeout(fn, 300); };
-      idle(function () { loadSongs().catch(function () {}); });
+      idle(function () {
+        loadSongs().then(keep, function () {});
+        if (cfg.playWithoutCards) loadAnswers().catch(function () {});
+      });
+    }
+
+    // ---- "Tak eitt kort": tilfældigt kort i et vindue, sangen åbnes i en ny fane
+    function drawMode() {
+      var dialog = $('draw-dialog');
+      var drawButton = $('draw');
+      var drawError = $('draw-error');
+      var data = null;     // { db, answers }
+      var current = null;  // { id, shown }
+
+      function loadAll() {
+        return Promise.all([loadSongs(), loadAnswers()]).then(function (r) {
+          data = { db: r[0], answers: r[1] };
+          return data;
+        });
+      }
+
+      function setDrawError(msg) {
+        drawError.textContent = msg || '';
+        drawError.hidden = !msg;
+      }
+
+      function openDialog() {
+        if (dialog.open) return;
+        if (typeof dialog.showModal === 'function') dialog.showModal();
+        else dialog.setAttribute('open', '');
+      }
+
+      function closeDialog() {
+        onClosed();   // med det samme – 'close'-hændelsen kommer først lidt senere
+        if (typeof dialog.close === 'function') dialog.close();
+        else dialog.removeAttribute('open');
+      }
+
+      function onClosed() {
+        current = null;
+        saveCurrent(null, session);
+      }
+
+      function render(note) {
+        var song = data.db[current.id];
+        var r = resolveSong(song, readChoice(cfg, storage), cfg.autoOrder);
+        var open = $('draw-open');
+        var notes = note ? [note] : [];
+        $('draw-card').textContent = fill(TEXT.draw.title, { id: current.id });
+        if (r.error) {
+          open.hidden = true;
+          notes.push(errorText(r.error, { id: current.id }).text);
+        } else {
+          var label = SERVICES[r.service].label;
+          open.hidden = false;
+          open.href = r.url;
+          open.textContent = fill(TEXT.open, { service: label });
+          if (r.fallback) notes.push(fill(TEXT.fallbackNote, { preferred: SERVICES[r.preferred].label, service: label }));
+        }
+        $('draw-note').textContent = notes.join(' ');
+        $('draw-note').hidden = !notes.length;
+
+        var answer = current.shown ? decodeAnswer(current.id, data.answers[current.id]) : null;
+        $('draw-answer').hidden = !current.shown;
+        $('draw-reveal').hidden = current.shown;
+        $('answer-year').textContent = answer ? String(answer.year) : '';
+        $('answer-artist').textContent = answer ? answer.artist : (current.shown ? TEXT.draw.badAnswer : '');
+        $('answer-title').textContent = answer ? answer.title : '';
+        saveCurrent(current, session);
+      }
+
+      /** Trækker næste kort. false = der er ingen kort at trække. */
+      function draw() {
+        var ids = playableIds(data.db, data.answers, readChoice(cfg, storage), cfg.autoOrder);
+        var pick = pickCard(ids, readDrawn(session));
+        if (!pick) return false;
+        saveDrawn(pick.drawn, session);
+        current = { id: pick.id, shown: false };
+        render(pick.reset ? TEXT.draw.reshuffled : '');
+        return true;
+      }
+
+      drawButton.addEventListener('click', function () {
+        setDrawError('');
+        drawButton.disabled = true;
+        loadAll().then(function () {
+          drawButton.disabled = false;
+          if (draw()) openDialog();
+          else setDrawError(TEXT.draw.empty);
+        }, function (err) {
+          drawButton.disabled = false;
+          setDrawError(errorText(err.code || 'network', { status: err.status }).text);
+        });
+      });
+
+      $('draw-reveal').addEventListener('click', function () {
+        current.shown = true;
+        render('');
+        $('draw-next').focus();
+      });
+
+      $('draw-next').addEventListener('click', function () {
+        if (!draw()) { closeDialog(); setDrawError(TEXT.draw.empty); }
+      });
+
+      $('draw-close').addEventListener('click', closeDialog);
+      dialog.addEventListener('close', onClosed);   // også Esc
+
+      // Var et kort åbent, da fanen blev genindlæst (fx efter Spotify), vises det igen.
+      var saved = readCurrent(session);
+      if (saved) {
+        loadAll().then(function () {
+          if (hasSong(data.db, saved.id) && typeof data.answers[saved.id] === 'string') {
+            current = saved;
+            render('');
+            openDialog();
+          } else {
+            saveCurrent(null, session);
+          }
+        }, function () {});
+      }
     }
   }
 
@@ -340,6 +656,14 @@
     saveChoice: saveChoice,
     errorText: errorText,
     fetchSongs: fetchSongs,
+    fetchAnswers: fetchAnswers,
+    decodeAnswer: decodeAnswer,
+    playableIds: playableIds,
+    pickCard: pickCard,
+    readDrawn: readDrawn,
+    saveDrawn: saveDrawn,
+    readCurrent: readCurrent,
+    saveCurrent: saveCurrent,
     start: start
   };
 });

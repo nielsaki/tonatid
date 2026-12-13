@@ -135,3 +135,78 @@ test('fetchSongs: fejlkoder for manglende fil, serverfejl, ødelagt JSON og netv
   await assert.rejects(T.fetchSongs(CFG, fakeFetch(new TypeError('x')), { onLine: false }),
     (e) => e.code === 'offline');
 });
+
+// ---- "Tak eitt kort" (spil uden kort)
+
+// Samme testvektor som i tests/test_tools.py – så Python og browseren koder ens.
+const VECTOR = ['0042', 'Uh5ktks7Rv6slfnnLVsOEXKndpAMp96YbF6snr9738/yCNurTAS8w3rAeUUZVZ80'];
+
+test('decodeAnswer: afkoder svar kodet af tools/core.py', () => {
+  assert.deepEqual(T.decodeAnswer(...VECTOR),
+    { year: 1987, artist: 'TEST Ðóra á Ørindi', title: 'Sangur um ævi' });
+});
+
+test('decodeAnswer: forkert kortnummer eller ødelagt tekst giver null', () => {
+  assert.equal(T.decodeAnswer('0043', VECTOR[1]), null);
+  for (const bad of ['', 'ikke base64!', 'AAAA', null, undefined, 42]) {
+    assert.equal(T.decodeAnswer('0042', bad), null, String(bad));
+  }
+});
+
+test('playableIds: kun kort med svar og et brugbart link', () => {
+  const db = {
+    '0003': { spotify: SP, youtube: null },
+    '0001': { spotify: null, youtube: YT },
+    '0002': { spotify: 'https://evil.example/x', youtube: null },
+    '0004': { spotify: SP, youtube: null }
+  };
+  const answers = { '0001': 'x', '0002': 'x', '0003': 'x' };
+  assert.deepEqual(T.playableIds(db, answers, 'spotify', ORDER), ['0001', '0003']);
+  assert.deepEqual(T.playableIds(db, null, 'spotify', ORDER), []);
+  assert.deepEqual(T.playableIds(null, answers, 'spotify', ORDER), []);
+});
+
+test('pickCard: tilfældigt kort uden gentagelser, derefter forfra', () => {
+  const ids = ['0001', '0002', '0003'];
+  let drawn = [];
+  const seen = new Set();
+  for (let i = 0; i < ids.length; i++) {
+    const p = T.pickCard(ids, drawn, Math.random);
+    assert.equal(p.reset, false);
+    assert.ok(!seen.has(p.id), 'samme kort to gange');
+    seen.add(p.id);
+    drawn = p.drawn;
+  }
+  assert.equal(seen.size, 3);
+  const again = T.pickCard(ids, drawn, () => 0);
+  assert.equal(again.reset, true);
+  assert.notEqual(again.id, drawn[drawn.length - 1], 'samme kort lige efter hinanden');
+  assert.deepEqual(again.drawn, [again.id]);
+  assert.equal(T.pickCard(ids, [], () => 0.9999).id, '0003');      // random() tæt på 1
+  assert.equal(T.pickCard(['0007'], ['0007'], () => 0).id, '0007'); // kun ét kort
+  assert.equal(T.pickCard([], [], Math.random), null);
+});
+
+test('readDrawn/readCurrent: huskes i sessionStorage, tåler rod', () => {
+  const store = memoryStorage();
+  store.removeItem = (k) => { delete store.data[k]; };
+  assert.deepEqual(T.readDrawn(store), []);
+  T.saveDrawn(['0001', '0002'], store);
+  assert.deepEqual(T.readDrawn(store), ['0001', '0002']);
+  assert.deepEqual(T.readDrawn(memoryStorage({ 'tonatid.drawn': '{rod' })), []);
+  assert.deepEqual(T.readDrawn(memoryStorage({ 'tonatid.drawn': '["0001",5]' })), ['0001']);
+  assert.equal(T.readCurrent(store), null);
+  T.saveCurrent({ id: '0002', shown: true }, store);
+  assert.deepEqual(T.readCurrent(store), { id: '0002', shown: true });
+  T.saveCurrent(null, store);
+  assert.equal(T.readCurrent(store), null);
+  assert.equal(T.readCurrent(memoryStorage({ 'tonatid.current': '{"id":7}' })), null);
+});
+
+test('fetchAnswers: manglende fil får sin egen fejlkode', async () => {
+  await assert.rejects(T.fetchAnswers(CFG, fakeFetch(res(404, '')), { onLine: true }),
+    (e) => e.code === 'missing-answers');
+  assert.match(T.errorText('missing-answers').title, /Svarini/);
+  assert.equal(T.getConfig({}).playWithoutCards, true);
+  assert.equal(T.getConfig({ playWithoutCards: false }).playWithoutCards, false);
+});

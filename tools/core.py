@@ -15,6 +15,7 @@ er tynde kommandolinje-lag oven på dette modul.
 """
 from __future__ import annotations
 
+import base64
 import copy
 import datetime as dt
 import difflib
@@ -72,6 +73,7 @@ DEFAULT_CONFIG: dict = {
         "auto_order": ["spotify", "youtube"],
         "fallback_delay_ms": 1500,
         "public_fields": ["spotify", "youtube"],
+        "play_without_cards": True,
     },
     "paths": {
         "songs_xlsx": "songs.xlsx",
@@ -1231,6 +1233,45 @@ def site_json_text(songs: list[Song], fields: list[str]) -> str:
     return "{\n" + ",\n".join(lines) + "\n}\n" if lines else "{}\n"
 
 
+# ---- Kodede svar til "Spæl uttan kort" (website.play_without_cards)
+#
+# IKKE kryptering: afkodningen står i docs/app.js. Koden sørger kun for, at årstal, kunstner og
+# titel ikke kan læses ved et hurtigt kig i filen. Skal svare nøjagtigt til decodeAnswer() i
+# docs/app.js (fælles testvektor i tests/test_tools.py og tests/app.test.mjs).
+ANSWERS_FILE = "answers.json"
+
+
+def _answer_keystream(card_id: str, length: int) -> bytes:
+    state = 0x811C9DC5                                   # FNV-1a af "tonatid:<id>"
+    for b in f"tonatid:{card_id}".encode("utf-8"):
+        state = ((state ^ b) * 0x01000193) & 0xFFFFFFFF
+    out = bytearray()
+    for _ in range(length):                              # LCG; den øverste byte bruges
+        state = (state * 1103515245 + 12345) & 0xFFFFFFFF
+        out.append(state >> 24)
+    return bytes(out)
+
+
+def encode_answer(card_id: str, year: int, artist: str, title: str) -> str:
+    plain = json.dumps([year, artist, title], ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    key = _answer_keystream(card_id, len(plain))
+    return base64.b64encode(bytes(a ^ b for a, b in zip(plain, key))).decode("ascii")
+
+
+def decode_answer(card_id: str, encoded: str) -> list:
+    data = base64.b64decode(encoded)
+    key = _answer_keystream(card_id, len(data))
+    return json.loads(bytes(a ^ b for a, b in zip(data, key)).decode("utf-8"))
+
+
+def answers_json_text(songs: list[Song]) -> str:
+    """Én linje pr. kort, ligesom songs.json. Kun færdige sange."""
+    entries = sorted((s for s in songs if s.complete), key=lambda s: int(s.id))
+    lines = [f"{json.dumps(s.id)}:{json.dumps(encode_answer(s.id, s.year, s.artist, s.title))}"
+             for s in entries]
+    return "{\n" + ",\n".join(lines) + "\n}\n" if lines else "{}\n"
+
+
 def full_json_text(songs: list[Song]) -> str:
     data = {}
     for s in sorted((s for s in songs if s.complete), key=lambda s: int(s.id)):
@@ -1256,6 +1297,8 @@ def site_config_js(cfg: Config) -> str:
         "fallbackDelayMs": int(web.get("fallback_delay_ms") or 1500),
         "dataUrl": "data/songs.json",
         "idDigits": cfg.digits,
+        "playWithoutCards": bool(web.get("play_without_cards", True)),
+        "answersUrl": "data/" + ANSWERS_FILE,
     }
     return ("// GENERERET af tools/build.py ud fra config.json – ret i config.json, ikke her.\n"
             "window.TONATID_CONFIG = " + json.dumps(data, ensure_ascii=False, indent=2) + ";\n")
@@ -1321,6 +1364,12 @@ def write_site_files(val: Validation, cfg: Config) -> dict:
                                         mark_svg(colors["cream"], colors["red"], colors["navy"])),
         "mark.svg": write_if_changed(site / "assets" / "mark.svg", mark_svg(colors["cream"], colors["red"])),
     }
+    answers = site / "data" / ANSWERS_FILE
+    if cfg["website"].get("play_without_cards", True):
+        changed[ANSWERS_FILE] = write_if_changed(answers, answers_json_text(val.songs))
+    else:  # slået fra: ingen svar på hjemmesiden
+        changed[ANSWERS_FILE] = answers.exists()
+        answers.unlink(missing_ok=True)
     reports = cfg.path("reports_dir")
     write_if_changed(reports / "songs_full.json", full_json_text(val.songs))
     return changed

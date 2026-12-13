@@ -46,6 +46,16 @@
         <p class="hint" id="service-hint" aria-live="polite">Spotify verður brúkt. Manglar leinkja til Spotify, verður YouTube brúkt.</p>
       </section>
 
+      <section class="panel" id="draw-panel" aria-labelledby="draw-title">
+        <h2 id="draw-title">Spæl uttan kort</h2>
+        <p class="panel-text">
+          Hevur tú ikki kortini við? Tak eitt tilvildarligt kort her, lurta eftir sanginum og gita,
+          nær hann kom út.
+        </p>
+        <button type="button" id="draw" class="wide">Tak eitt kort</button>
+        <p class="error" id="draw-error" role="alert" hidden></p>
+      </section>
+
       <section class="panel" aria-labelledby="manual-title">
         <h2 id="manual-title">Riggar QR-kotan ikki?</h2>
         <form id="manual" novalidate>
@@ -56,6 +66,8 @@
             <button type="submit">Spæl</button>
           </div>
           <p class="error" id="manual-error" role="alert" hidden></p>
+          <p class="note manual-note" id="manual-result" aria-live="polite" hidden></p>
+          <a id="manual-open" class="button wide manual-open" href="./" target="_blank" rel="noopener noreferrer" hidden>Opna</a>
         </form>
       </section>
 
@@ -97,6 +109,24 @@
         </div>
       </div>
     </section>
+
+    <dialog id="draw-dialog" class="sheet" aria-labelledby="draw-card">
+      <div class="sheet-head">
+        <h2 id="draw-card">Kort</h2>
+        <button type="button" id="draw-close" class="close" aria-label="Lat aftur">×</button>
+      </div>
+      <p id="draw-note" class="note" hidden></p>
+      <a id="draw-open" class="button big" href="./" target="_blank" rel="noopener noreferrer">Opna</a>
+      <div id="draw-answer" class="answer" aria-live="polite" hidden>
+        <p id="answer-year" class="answer-year"></p>
+        <p id="answer-artist" class="answer-artist"></p>
+        <p id="answer-title" class="answer-title"></p>
+      </div>
+      <div class="sheet-actions">
+        <button type="button" id="draw-reveal" class="button light">Vís svarið</button>
+        <button type="button" id="draw-next" class="button secondary">Næsta kort</button>
+      </div>
+    </dialog>
 
     <noscript>
       <p class="panel">Tónatíð hevur brúk fyri JavaScript til at opna sangirnar. Slá JavaScript til í kaganum.</p>

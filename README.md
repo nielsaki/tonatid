@@ -5,13 +5,15 @@ kunstner, titel og udgivelsesår på bagsiden. Spillerne scanner QR-koden med te
 kamera, hører sangen og lægger kortet på sin plads i en tidslinje på bordet.
 
 Hjemmesiden er kun et teknisk hjælpemiddel: den slår kortnummeret op og sender telefonen videre til
-sangen på Spotify eller YouTube. Der er ingen digitale point, tidslinjer, konti eller servere.
+sangen på Spotify eller YouTube. Der er ingen digitale point, tidslinjer, konti eller servere. Har man
+ikke kortene med, kan man trykke **Tak eitt kort** på forsiden og spille ved bordet med telefonen eller
+computeren alene (afsnit 7).
 
 | Del | Teknik |
 |---|---|
 | Sangdatabase | `songs.xlsx` (Excel) – den eneste datakilde |
 | Hjemmeside | Statisk HTML, CSS og vanilla JavaScript i `docs/` → GitHub Pages |
-| Data til hjemmesiden | `docs/data/songs.json` (genereres) |
+| Data til hjemmesiden | `docs/data/songs.json` og `docs/data/answers.json` (genereres) |
 | Værktøjer | Python, kun lokalt: id'er, validering, JSON, PDF-kort, statistik |
 
 ---
@@ -90,7 +92,8 @@ python3 tools/build.py
 1. **Tildeler permanente id'er** til nye sange og gemmer dem i `songs.xlsx`. Først tages en
    sikkerhedskopi i `data/backups/`.
 2. **Validerer** databasen. Den fulde rapport skrives til `reports/rapport.md`.
-3. **Genererer JSON** til hjemmesiden: `docs/data/songs.json`, `docs/site-config.js` og `docs/theme.css`.
+3. **Genererer JSON** til hjemmesiden: `docs/data/songs.json`, `docs/data/answers.json`,
+   `docs/site-config.js` og `docs/theme.css`.
 4. **Genererer spillekort**: `print/tonatid-kort-alle.pdf`, og hvis der er nogen, også
    `print/tonatid-kort-nye-<dato>.pdf`. Trinnet springes over, indtil den permanente adresse er sat.
 5. **Viser statistik**, også fordelingen i forhold til målet på 599 sange.
@@ -274,7 +277,7 @@ python3 tools/generate_json.py           # tildel id'er + validér + skriv JSON
 python3 tools/generate_json.py --check   # vis kun, hvad der ville ske
 ```
 
-Der skrives tre filer:
+Der skrives fire filer:
 
 - **`docs/data/songs.json`** – den offentlige fil, som hjemmesiden bruger. Den indeholder kun færdige
   sange og som standard **kun links**:
@@ -287,6 +290,10 @@ Der skrives tre filer:
   Kunstner, titel og år er bevidst udeladt, fordi **alle besøgende kan læse filen**. Vil I have dem
   med, så tilføj `"artist", "title", "year"` i `website.public_fields`. Så kan nysgerrige spillere slå
   svarene op.
+- **`docs/data/answers.json`** – årstal, kunstner og titel til **Tak eitt kort** (spil uden kort),
+  **kodet** pr. kortnummer, så de ikke kan læses ved et kig i filen. Det er ikke kryptering:
+  afkodningen står i `app.js`, så en, der vil snyde, kan finde svarene. Slå det fra med
+  `"play_without_cards": false` i `website` – så slettes filen ved næste build, og knappen forsvinder.
 - **`reports/songs_full.json`** – alle felter i det fulde format (lokal, ikke offentlig).
 - **`docs/site-config.js`** og **`docs/theme.css`** – navn, standardtjeneste og farver fra `config.json`.
 
@@ -316,6 +323,31 @@ virker derfor både som GitHub Pages-projektside og på eget domæne.
 Der viderestilles kun til `open.spotify.com`, `www.youtube.com`, `youtube.com`, `m.youtube.com`,
 `music.youtube.com` og `youtu.be` over HTTPS. Fejl vises på færøsk: ugyldigt nummer, ukendt nummer,
 manglende link, ikke-godkendt link, manglende JSON-fil, ødelagt JSON og netværksfejl (med "Royn aftur").
+
+**Indtastet kortnummer** (feltet "Riggar QR-kotan ikki?" på forsiden):
+
+1. Ved tryk på **Spæl** åbnes sangen **i en ny fane** (samme valg af tjeneste og samme regler for
+   alternativt link som ovenfor). Forsiden bliver stående, og der står fx "Kort 0012 varð opnað í
+   Spotify".
+2. Har telefonen Spotify- eller YouTube-appen, er det telefonen (styresystem, browser og appens
+   indstillinger), der afgør, om linket åbner i appen eller i browseren. Siden forsøger ikke at
+   tvinge appen frem.
+3. Browsere tillader kun en ny fane direkte i trykket. Derfor henter forsiden `songs.json` på
+   forhånd. Er den ikke hentet endnu, eller blokerer browseren den nye fane, vises i stedet knappen
+   **Opna kort 0012 í Spotify** – et almindeligt link, der åbner i en ny fane.
+
+**Tak eitt kort** (spil uden kort, ved bordet med telefon eller computer):
+
+1. Knappen på forsiden trækker et tilfældigt kort, som ikke har været trukket i denne fane. Når alle
+   kort er brugt, begyndes forfra (aldrig med det kort, der lige har været).
+2. Et vindue viser kortnummeret og en knap, **Opna í Spotify/YouTube**, der åbner sangen **i en ny
+   fane** efter brugerens valg (samme regler for alternativ tjeneste som ovenfor). Forsiden bliver
+   stående i den første fane.
+3. **Vís svarið** viser årstal, kunstner og titel (afkodet fra `data/answers.json`). **Næsta kort**
+   trækker det næste.
+4. Kun kort med både svar og et gyldigt link kan trækkes. Trukne kort og det åbne kort huskes i
+   `sessionStorage`, så kortet ikke går tabt, hvis telefonen genindlæser fanen, mens man er i
+   Spotify. Lukkes fanen, begynder en ny runde.
 
 **Sjálvvirkið** (automatisk) følger rækkefølgen i `website.auto_order`. Den kan ændres centralt for alle,
 der står på automatisk. Det er nyttigt, hvis I fx vil skifte til YouTube først.
@@ -519,6 +551,7 @@ Alt, der kan ændres, står i `config.json`. Felter, der starter med `_`, er for
 | | `auto_order` | Rækkefølgen for "Sjálvvirkið" |
 | | `fallback_delay_ms` | Ventetid, før den manuelle knap vises |
 | | `public_fields` | Felter i den offentlige JSON |
+| | `play_without_cards` | `true` = knappen **Tak eitt kort** og kodede svar i `docs/data/answers.json` |
 | `paths` | `songs_xlsx` … | Placering af filer. Kan være absolutte stier, fx en Dropbox-mappe |
 | | `spotify_credentials`, `spotify_cache` | Spotify-nøgler og -cache (lokale, ignoreres af git) |
 | `ids` | `min_digits` | Cifre i kortnumre (4 → `0001`; over 9999 bliver det automatisk 5 cifre) |
@@ -567,8 +600,8 @@ Efter en ændring: `python3 tools/build.py`.
 
 ```bash
 source .venv/bin/activate
-python3 -m unittest discover -s tests -v      # Python: 79 tests
-node --test tests/app.test.mjs                # hjemmesidens logik: 11 tests (kræver Node)
+python3 -m unittest discover -s tests -v      # Python: 82 tests
+node --test tests/app.test.mjs                # hjemmesidens logik: 17 tests (kræver Node)
 ```
 
 Valgfri udvidet test:
@@ -576,7 +609,7 @@ Valgfri udvidet test:
 ```bash
 pip install -r requirements-dev.txt           # aflæser QR-koderne i den færdige PDF med OpenCV
 npm install --no-save playwright-core         # browsertest i Google Chrome
-node tests/browser.e2e.mjs                    # 14 scenarier, mobil og computer
+node tests/browser.e2e.mjs                    # 20 scenarier, mobil og computer
 ```
 
 Testene bruger kun syntetiske, TEST-mærkede data i midlertidige mapper og rører ikke jeres filer. De
@@ -585,7 +618,7 @@ dubletter, kunstnernavne stavet forskelligt, import af lister, Spotify-opslaget 
 Spotify-server: årstal, opsamlinger, navne, 404/401/403/429, cache, nøgler), færøske tegn, JSON,
 statistik, QR (genereret og aflæst), PDF (sideantal, indlejrede
 skrifttyper, spejling ved lang og kort kant), produktionsspærring uden permanent adresse,
-viderestilling, valg af tjeneste, alternativt link, alle fejlsituationer, manuel indtastning og
+viderestilling, valg af tjeneste, alternativt link, alle fejlsituationer, manuel indtastning (ny fane) og
 mobillayout.
 
 **Test også selv på rigtige telefoner før produktion** (iPhone og Android). Hvordan en
@@ -606,6 +639,7 @@ fo_hitster/
 │   ├── style.css, app.js
 │   ├── theme.css, site-config.js     genereres fra config.json
 │   ├── data/songs.json       genereres – kun links
+│   ├── data/answers.json     genereres – kodede svar til "Tak eitt kort"
 │   ├── assets/               logo.svg, mark.svg, favicon, web-skrifttyper
 │   └── .nojekyll
 ├── tools/
@@ -645,17 +679,22 @@ aldrig blive vist på hjemmesiden ved et uheld. GitHub Pages understøtter `/doc
 
 - **Den offentlige JSON kan læses af alle**, der besøger hjemmesiden (`…/data/songs.json`). Som
   standard indeholder den kun kortnumre og links. Et link afslører ikke titlen, før det åbnes.
+- **Svarene til "Tak eitt kort"** (`…/data/answers.json`) er kodede, men ikke krypterede. De kan ikke
+  læses ved et kig, men en, der vil snyde, kan afkode årstal, kunstner og titel – også til de trykte
+  kort. Er det ikke i orden, så sæt `website.play_without_cards` til `false`.
 - **Et offentligt repository kan læses af alle** på github.com. Derfor ignorerer `.gitignore` som
   standard `songs.xlsx` (interne noter og alle svar), `print/` og `reports/` (svarene på kortene),
   backups og `demo/`. Det, der committes – `docs/`, `tools/`, `data/id_registry.json` og
-  `data/printed.json` – indeholder ingen titler eller noter.
+  `data/printed.json` – indeholder ingen noter og ingen titler i klartekst (kun de kodede svar
+  ovenfor).
 - Kontrollér altid med `git status`, før du committer, at `songs.xlsx` og PDF'er ikke er med.
 - Hjemmesiden har ingen API-nøgler, adgangskoder eller brugerkonti. Det valgfri Spotify-opslag
   bruger dine egne nøgler i `spotify.local.json` (eller miljøvariabler) – den fil ignoreres af git, og
   værktøjet nægter at bruge den, hvis den ikke er ignoreret. Svar-cachen indeholder titler og ignoreres
   også.
 - Hjemmesiden sender ingen henvisning (`referrer`) videre til Spotify/YouTube og gemmer kun ét valg i
-  `localStorage` (`tonatid.service`). Der er ingen cookies og ingen statistik.
+  `localStorage` (`tonatid.service`). "Tak eitt kort" husker de trukne kort i `sessionStorage`, som
+  slettes, når fanen lukkes. Der er ingen cookies og ingen statistik.
 
 ### Backup
 
@@ -678,6 +717,7 @@ uden det kan et slettet nummer i teorien blive genbrugt.
 | "songs.xlsx ser ud til at være åben i Excel" | Gem og luk filen. Er Excel lukket, så slet den skjulte fil `~$songs.xlsx`. |
 | "Produktionskort kan ikke laves endnu" | Sæt `website.permanent_url` (afsnit 10). Brug `--test-cards` imens. |
 | Hjemmesiden viser "Sangskráin manglar" | `docs/data/songs.json` er ikke pushet, eller GitHub Pages peger ikke på `/docs`. |
+| "Tak eitt kort" viser "Svarini (data/answers.json) finnast ikki" | Kør `python3 tools/build.py`, og push `docs/data/answers.json`. |
 | "Kortið finst ikki" for et printet kort | Sangen er slettet eller ufuldstændig – se "Bemærkninger" i rapporten. |
 | Bagsiderne passer ikke | Testark → `print.duplex` / `print.back_offset_mm` (afsnit 9). |
 | Kortene er for små eller store | Printeren skalerer: vælg 100 % / faktisk størrelse. |

@@ -124,7 +124,7 @@ def run_demo(cfg: core.Config, url: str | None) -> int:
     demo.mkdir()
     (demo / DEMO_MARKER).write_text("Lavet af tools/build.py --demo. Hele mappen kan slettes.\n", encoding="utf-8")
     site_src = cfg.path("site_dir")
-    shutil.copytree(site_src, demo / "site", ignore=shutil.ignore_patterns("songs.json"))
+    shutil.copytree(site_src, demo / "site", ignore=shutil.ignore_patterns("songs.json", core.ANSWERS_FILE))
     demo_cfg = cfg.with_paths(
         songs_xlsx=demo / "songs.xlsx", id_registry=demo / "data" / "id_registry.json",
         printed_registry=demo / "data" / "printed.json", snapshot=demo / "data" / "snapshot.local.json",
